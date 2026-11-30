@@ -37,19 +37,12 @@ func selectPath(t *testing.T, m Model, path domain.RelPath) Model {
 
 	m = goTo(t, m, Changes)
 
-	for index, file := range m.status.Files {
-		if file.Path != path {
-			continue
+	for range len(m.rows(Changes)) {
+		if entry, ok := m.selectedEntry(); ok && entry.file.Path == path {
+			return selectChange(t, m)
 		}
 
-		for m.cursors[Changes] < index {
-			m = press(t, m, key(tea.KeyDown))
-		}
-		for m.cursors[Changes] > index {
-			m = press(t, m, key(tea.KeyUp))
-		}
-
-		return selectChange(t, m)
+		m = press(t, m, key(tea.KeyDown))
 	}
 
 	t.Fatalf("no change with path %q", path)
@@ -143,21 +136,23 @@ func TestStagedDiffReadsHeadAndTheIndex(t *testing.T) {
 	git, files := sideFake(t)
 	m := openWithFiles(t, git, files)
 
+	m = selectPath(t, m, "normal.txt")
+	reads, fileAt := files.CallCount("ReadFile"), git.CallCount("FileAt")
+
 	m = settle(t, m, key('d'))
 	if !m.staged {
 		t.Fatalf("got = %v, want %v", m.staged, true)
 	}
 
-	m = selectPath(t, m, "normal.txt")
-
-	if got, want := files.CallCount("ReadFile"), 0; got != want {
-		t.Errorf("got = %v, want %v", got, want)
+	// The staged reload reads both sides from the index; the worktree is not touched.
+	if got := files.CallCount("ReadFile") - reads; got != 0 {
+		t.Errorf("worktree reads = %d, want 0", got)
 	}
-	if got, want := git.CallCount("FileAt"), 2; got != want {
-		t.Errorf("got = %v, want %v", got, want)
+	if got := git.CallCount("FileAt") - fileAt; got != 2 {
+		t.Errorf("FileAt calls = %d, want 2", got)
 	}
 
-	revs := make([]domain.FileRev, 0, 2)
+	all := make([]domain.FileRev, 0, fileAt+2)
 	for _, call := range git.Calls() {
 		if call.Method != "FileAt" {
 			continue
@@ -168,9 +163,13 @@ func TestStagedDiffReadsHeadAndTheIndex(t *testing.T) {
 			t.Fatalf("FileAt revision = %T, want domain.FileRev", call.Args[0])
 		}
 
-		revs = append(revs, rev)
+		all = append(all, rev)
 	}
-	if len(revs) != 2 || revs[0] != domain.RevHead || revs[1] != domain.RevIndex {
+	if len(all) < 2 {
+		t.Fatalf("FileAt revisions = %v, want the staged pair", all)
+	}
+	revs := all[len(all)-2:]
+	if revs[0] != domain.RevHead || revs[1] != domain.RevIndex {
 		t.Errorf("got = %v, want %v", revs, []domain.FileRev{domain.RevHead, domain.RevIndex})
 	}
 

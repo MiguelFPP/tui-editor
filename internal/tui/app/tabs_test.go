@@ -61,7 +61,7 @@ func plainCells(s string) string {
 }
 
 func TestTabsRowKeepsTheSamePlainTextForEveryTab(t *testing.T) {
-	const labels = " Files │ Git │ Docker "
+	const labels = " 1 Files    2 Git    3 Docker"
 
 	for tab := Tab(0); tab < tabCount; tab++ {
 		m := newSized(t, testDeps(t), 120, 40)
@@ -121,8 +121,8 @@ func TestTabsClickOverEveryCellOfALabel(t *testing.T) {
 		if rect.Min.Y != tabRow || rect.Max.Y != tabRow+1 {
 			t.Fatalf("tabRects[%v] = %v, want the label on the tab row", tab, rect)
 		}
-		if rect.Dx() != lipgloss.Width(tabLabels[tab]) {
-			t.Fatalf("tabRects[%v] width = %d, want the label width %d", tab, rect.Dx(), lipgloss.Width(tabLabels[tab]))
+		if rect.Dx() != lipgloss.Width(tabCell(tab)) {
+			t.Fatalf("tabRects[%v] width = %d, want the cell width %d", tab, rect.Dx(), lipgloss.Width(tabCell(tab)))
 		}
 
 		for x := rect.Min.X; x < rect.Max.X; x++ {
@@ -179,8 +179,8 @@ func TestTabsClickOnDockerMirrorsTheKeyboard(t *testing.T) {
 	if m.Tab() != DockerTab || m.Focus() != FocusDocker {
 		t.Fatalf("tab/focus = %v/%v, want Docker/docker", m.Tab(), m.Focus())
 	}
-	if got, want := m.dockerRect.Dx()+2*borderSide, 120; got != want {
-		t.Errorf("docker frame width = %d, want the full width %d", got, want)
+	if got, want := m.dockerRect.Dx(), 120; got != want {
+		t.Errorf("docker width = %d, want the full width %d", got, want)
 	}
 
 	// Leaving the tab stops the ticker: the click returns what the shortcut returns, no more.

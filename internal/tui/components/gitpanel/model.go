@@ -15,6 +15,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/ports"
@@ -81,8 +82,6 @@ const (
 
 	// frameSide is the chrome one column frame spends on each side.
 	frameSide = 1
-	// listHeaderRows is the fixed header of the left column.
-	listHeaderRows = 1
 	// widthStep is the cells one keyboard resize moves the shared border.
 	widthStep = 2
 	// minSplitDiffWidth is the preview width below which the diff stays unified.
@@ -309,6 +308,19 @@ type Model struct {
 type rowSpan struct {
 	start int
 	end   int
+}
+
+// changeEntry is one file of the Changes section; staged selects the index side of the file. A
+// partially staged file yields two entries, one per side.
+type changeEntry struct {
+	file   domain.GitFileStatus
+	staged bool
+}
+
+// changeGroup is one stacked block of the Changes section.
+type changeGroup struct {
+	title   string
+	entries []changeEntry
 }
 
 // commitModal is the commit message editor, kept across an escaped modal so the draft survives.
@@ -592,13 +604,13 @@ func (m *Model) sync() {
 	m.clamp(m.section)
 }
 
-// previewWidth is the cells the diff preview has, its frame excluded.
+// previewWidth is the cells the diff preview has.
 func (m Model) previewWidth() int {
 	if !m.split {
 		return m.width
 	}
 
-	return innerCells(m.previewW)
+	return m.previewW
 }
 
 // splitDiffWanted reports whether the preview is wide enough for the aligned diff. It only applies
@@ -804,10 +816,10 @@ func (m Model) splitWidths(panelW int) (int, int) {
 		reserve = panelW * listPercent / 100
 	}
 
-	high := max(panelW-minGitPreview, minGitList)
+	high := max(panelW-minGitPreview-1, minGitList)
 	list := min(max(reserve, minGitList), high)
 
-	return list, max(panelW-list, 0)
+	return list, max(panelW-list-1, 0)
 }
 
 // markColumns stores the inner rectangle of each column and of the border between them.
@@ -829,18 +841,13 @@ func (m *Model) markColumns() {
 		return
 	}
 
-	// The shared border of both frames is the drag handle; its cells are not clickable rows.
+	// The shared divider is the drag handle; its cell is not a clickable row.
 	edge := m.bounds.Min.X + m.listW
-	m.splitterRect = image.Rect(edge-frameSide, top, edge+frameSide, top+height)
+	m.splitterRect = image.Rect(edge, top, edge+1, top+height)
 
-	// The frames are chrome: the clickable area of each column starts one cell inside, and the
-	// left column skips its fixed header row.
-	listTop := top + frameSide + listHeaderRows
-	listHeight := max(innerCells(height)-listHeaderRows, 0)
-	m.listRect = image.Rect(m.bounds.Min.X+frameSide, listTop, edge-frameSide, listTop+listHeight)
-
-	previewHeight := max(innerCells(height), 0)
-	m.previewRect = image.Rect(edge+frameSide, top+frameSide, edge+m.previewW-frameSide, top+frameSide+previewHeight)
+	// Both columns start at the top: the Changes section paints its group headers inside the list.
+	m.listRect = image.Rect(m.bounds.Min.X, top, edge, top+height)
+	m.previewRect = image.Rect(edge+1, top, m.bounds.Min.X+m.width, top+height)
 }
 
 // ListBounds returns the clickable area of the left column, frames excluded.
@@ -903,27 +910,23 @@ func (m *Model) resizeList(delta int) bool {
 
 // clampListWidth keeps both columns above their minimums.
 func (m Model) clampListWidth(width int) int {
-	high := max(m.width-minGitPreview, minGitList)
+	high := max(m.width-minGitPreview-1, minGitList)
 
 	return min(max(width, minGitList), high)
 }
 
-// listViewportHeight is the rows the left column can show, its header excluded.
+// listViewportHeight is the rows the left column can show.
 func (m Model) listViewportHeight() int {
-	if !m.split {
-		return m.bodyHeight()
-	}
-
-	return max(innerCells(m.bodyHeight())-listHeaderRows, 0)
+	return m.bodyHeight()
 }
 
-// previewViewportHeight is the rows the right column can show inside its frame.
+// previewViewportHeight is the rows the right column can show.
 func (m Model) previewViewportHeight() int {
 	if !m.split {
 		return m.bodyHeight()
 	}
 
-	return max(innerCells(m.bodyHeight()), 0)
+	return m.bodyHeight()
 }
 
 // diffSpans locates every hunk inside the rows of the diff section, its title line included.
@@ -965,13 +968,100 @@ func (m Model) active() []string {
 	return m.rows(m.section)
 }
 
-func (m Model) changeRows() []string {
-	rows := make([]string, 0, len(m.status.Files))
+// changeGroups splits the working tree into the two stacked lists of the Changes section: the
+// worktree files first and the prepared ones after. A file with changes on both sides appears in
+// both groups, each entry pointing at its own side of the diff.
+func (m Model) changeGroups() [2]changeGroup {
+	groups := [2]changeGroup{
+		{title: "CAMBIOS"},
+		{title: "PREPARADOS"},
+	}
+
 	for _, file := range m.status.Files {
-		rows = append(rows, fileRow(file))
+		if file.Conflicted || file.Unstaged() {
+			groups[0].entries = append(groups[0].entries, changeEntry{file: file})
+		}
+		if file.Staged() {
+			groups[1].entries = append(groups[1].entries, changeEntry{file: file, staged: true})
+		}
+	}
+
+	return groups
+}
+
+// changeRows renders the group headers and the files of both stacked lists.
+func (m Model) changeRows() []string {
+	groups := m.changeGroups()
+	if len(groups[0].entries) == 0 && len(groups[1].entries) == 0 {
+		return nil
+	}
+
+	rows := make([]string, 0, len(m.status.Files)+2)
+	for _, group := range groups {
+		if len(group.entries) == 0 {
+			continue // an empty group would only spend a row on a zero
+		}
+
+		rows = append(rows, styles.SectionTitle.Render(group.title+" · "+strconv.Itoa(len(group.entries))))
+		for _, entry := range group.entries {
+			rows = append(rows, fileRow(entry.file))
+		}
 	}
 
 	return rows
+}
+
+// changeRowSelectable reports whether a display row of the Changes section is a file. The group
+// headers are not selectable.
+func (m Model) changeRowSelectable(row int) bool {
+	_, ok := m.changeEntryAt(row)
+
+	return ok
+}
+
+// changeEntryAt maps a display row of the Changes section to its entry. Group headers report false.
+func (m Model) changeEntryAt(row int) (changeEntry, bool) {
+	index := 0
+
+	for _, group := range m.changeGroups() {
+		if len(group.entries) == 0 {
+			continue
+		}
+
+		index++ // the group header
+		if row < index {
+			return changeEntry{}, false
+		}
+		if row < index+len(group.entries) {
+			return group.entries[row-index], true
+		}
+
+		index += len(group.entries)
+	}
+
+	return changeEntry{}, false
+}
+
+// stepChangeCursor moves the Changes cursor by delta rows, skipping the group headers.
+func (m Model) stepChangeCursor(cursor, delta, rows int) int {
+	step := 1
+	if delta < 0 {
+		step = -1
+	}
+
+	for range max(delta, -delta) {
+		next := cursor + step
+		for next >= 0 && next < rows && !m.changeRowSelectable(next) {
+			next += step
+		}
+		if next < 0 || next >= rows {
+			break
+		}
+
+		cursor = next
+	}
+
+	return cursor
 }
 
 func (m Model) branchRows() []string {
@@ -1133,10 +1223,42 @@ func (m *Model) clamp(section Section) {
 	}
 
 	rows := len(m.rows(section))
-	m.cursors[section] = min(max(m.cursors[section], 0), max(rows-1, 0))
+	if section == Changes {
+		m.clampChangeCursor(rows)
+	} else {
+		m.cursors[section] = min(max(m.cursors[section], 0), max(rows-1, 0))
+	}
 	m.offsets[section] = min(max(m.offsets[section], 0), max(rows-m.bodyHeight(), 0))
 	m.scrollToCursor(section)
 	m.markRows(section, rows)
+}
+
+// clampChangeCursor keeps the Changes cursor on a file, never on a group header. A cursor that
+// fell on a header moves to the next file, or to the previous one when the header is the last row.
+func (m *Model) clampChangeCursor(rows int) {
+	cursor := min(max(m.cursors[Changes], 0), max(rows-1, 0))
+	if rows == 0 || m.changeRowSelectable(cursor) {
+		m.cursors[Changes] = cursor
+
+		return
+	}
+
+	for next := cursor; next < rows; next++ {
+		if m.changeRowSelectable(next) {
+			m.cursors[Changes] = next
+
+			return
+		}
+	}
+	for previous := cursor; previous >= 0; previous-- {
+		if m.changeRowSelectable(previous) {
+			m.cursors[Changes] = previous
+
+			return
+		}
+	}
+
+	m.cursors[Changes] = 0
 }
 
 // markRows stores the rectangle of every row the section can show; the offset maps them at click
@@ -1170,16 +1292,18 @@ func (m *Model) markTabs() {
 	}
 
 	row := m.bounds.Min.Y + 1
-	column := m.bounds.Min.X
+	// tabs() paints one leading cell of padding before the first label.
+	column := m.bounds.Min.X + 1
 
 	for section := Section(0); section < sectionCount; section++ {
-		label := section.String()
-		if column-m.bounds.Min.X+len([]rune(label)) > m.width {
+		cell := strings.Repeat(" ", tabPad) + section.String() + strings.Repeat(" ", tabPad)
+		width := len([]rune(cell))
+		if column-m.bounds.Min.X+width > m.width {
 			return // the cut labels of a narrow panel are not clickable
 		}
 
-		m.tabRects[section] = image.Rect(column, row, column+len([]rune(label)), row+1)
-		column += len([]rune(label)) + len([]rune(tabSeparator))
+		m.tabRects[section] = image.Rect(column, row, column+width, row+1)
+		column += width + tabGap
 	}
 }
 
@@ -1199,6 +1323,9 @@ func (m Model) rowAt(point image.Point) (int, bool) {
 		if row >= len(m.active()) {
 			return 0, false
 		}
+		if m.section == Changes && !m.changeRowSelectable(row) {
+			return 0, false
+		}
 
 		return row, true
 	}
@@ -1213,7 +1340,7 @@ func (m Model) listRowAt(point image.Point) (int, bool) {
 	}
 
 	row := m.scrollList + point.Y - m.listRect.Min.Y
-	if row < 0 || row >= len(m.listRows()) {
+	if row < 0 || row >= len(m.listRows()) || !m.changeRowSelectable(row) {
 		return 0, false
 	}
 
@@ -1275,13 +1402,16 @@ func (m Model) bodyHeight() int {
 	return max(m.height-headerRows-footerRows, minRows)
 }
 
+// selectedEntry returns the Changes entry under the cursor, with the side of the index it shows.
+func (m Model) selectedEntry() (changeEntry, bool) {
+	return m.changeEntryAt(m.cursors[Changes])
+}
+
 // selectedFile returns the file under the cursor of the Changes section.
 func (m Model) selectedFile() (domain.GitFileStatus, bool) {
-	if m.cursors[Changes] < 0 || m.cursors[Changes] >= len(m.status.Files) {
-		return domain.GitFileStatus{}, false
-	}
+	entry, ok := m.selectedEntry()
 
-	return m.status.Files[m.cursors[Changes]], true
+	return entry.file, ok
 }
 
 // selectedBranch returns the branch under the cursor of the Branches section.
@@ -1489,6 +1619,19 @@ func display(path domain.RelPath) string {
 func truncate(text string, width int) string {
 	if width <= 0 {
 		return text
+	}
+
+	// Styled rows must be cut on visible cells: a rune cut can split an ANSI escape and
+	// leave a malformed sequence that breaks the row width.
+	if strings.ContainsRune(text, 0x1b) {
+		if lipgloss.Width(text) <= width {
+			return text
+		}
+		if width == 1 {
+			return "…"
+		}
+
+		return clipCells(text, width-1) + "…"
 	}
 
 	runes := []rune(text)

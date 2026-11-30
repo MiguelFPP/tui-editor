@@ -11,8 +11,12 @@ import (
 	"github.com/MiguelFPP/tui-editor/internal/tui/styles"
 )
 
-// tabSeparator joins the section labels; the mouse hit-testing relies on it.
-const tabSeparator = " │ "
+// tabGap separates the section labels; tabPad breathes inside each one. The mouse
+// hit-testing relies on both.
+const (
+	tabGap = 2
+	tabPad = 1
+)
 
 // titleSeparator joins the fields of the header row.
 const titleSeparator = " · "
@@ -24,7 +28,7 @@ const helpColumn = 20
 func (m Model) View() string {
 	lines := make([]string, 0, m.bodyHeight()+headerRows+footerRows)
 
-	lines = append(lines, styles.TitlePlain.Render(truncate(m.titleText(), m.width)))
+	lines = append(lines, m.headerLine())
 	lines = append(lines, m.tabs())
 
 	switch {
@@ -46,10 +50,43 @@ func (m Model) View() string {
 	return strings.Join(lines, "\n")
 }
 
+// headerLine is the contextual bar: the panel identity and the state of the repository.
+func (m Model) headerLine() string {
+	left := " " + styles.SectionTitle.Render(truncate(m.titleText(), max(m.width-1, 0)))
+
+	return padCells(left, m.width)
+}
+
+// Summary is the one-line counter the root status bar shows for the active section.
+func (m Model) Summary() string {
+	switch m.section {
+	case Changes:
+		summary := changeLabel(len(m.status.Files))
+		if staged := len(m.status.Staged()); staged > 0 {
+			label := " preparados"
+			if staged == 1 {
+				label = " preparado"
+			}
+
+			summary += " · " + strconv.Itoa(staged) + label
+		}
+
+		return "worktree · " + summary
+	case Diff:
+		return m.modeLabel() + " · " + strconv.Itoa(len(m.diff.Hunks)) + " hunks"
+	case Branches:
+		return strconv.Itoa(len(m.branches)) + " ramas"
+	case Stash:
+		return strconv.Itoa(len(m.stashes)) + " stashes"
+	default:
+		return strconv.Itoa(len(m.history.Commits)) + " commits"
+	}
+}
+
 // titleText is the header of the panel: the repository identity, the state of the panel and the
 // conflict banner, always in the same row.
 func (m Model) titleText() string {
-	parts := []string{"git"}
+	parts := []string{"GIT"}
 	if state := m.stateLabel(); state != "" {
 		parts = append(parts, state) // the state goes first: a narrow panel must still show it
 	}
@@ -140,29 +177,29 @@ func changeLabel(count int) string {
 }
 
 func (m Model) tabs() string {
-	labels := make([]string, 0, sectionCount)
+	cells := make([]string, 0, sectionCount)
 	for section := Section(0); section < sectionCount; section++ {
-		labels = append(labels, section.String())
+		cells = append(cells, strings.Repeat(" ", tabPad)+section.String()+strings.Repeat(" ", tabPad))
 	}
 
 	// The plain text decides the cut: ANSI escapes must never reach the rune limit.
-	joined := strings.Join(labels, tabSeparator)
+	joined := strings.Join(cells, strings.Repeat(" ", tabGap))
 	if width := m.width; width > 0 && len([]rune(joined)) > width {
 		return truncate(joined, width)
 	}
 
 	rendered := make([]string, 0, sectionCount)
-	for index, label := range labels {
+	for index, cell := range cells {
 		if Section(index) == m.section {
-			rendered = append(rendered, styles.TabActivePlain.Render(label))
+			rendered = append(rendered, styles.SubTabActive.Render(cell))
 
 			continue
 		}
 
-		rendered = append(rendered, styles.TabPlain.Render(label))
+		rendered = append(rendered, styles.SubTab.Render(cell))
 	}
 
-	return strings.Join(rendered, tabSeparator)
+	return styles.SubBar.Render(" ") + strings.Join(rendered, styles.SubBar.Render(strings.Repeat(" ", tabGap)))
 }
 
 // body renders the visible window of the active section, in two columns when the layout splits.
@@ -202,42 +239,29 @@ func (m Model) body() []string {
 	return pad(window, height)
 }
 
-// splitBody composes the list on the left and the diff preview on the right, each one framed.
-// Every column keeps its own placeholder, so an empty diff never hides the file list.
+// splitBody composes the list on the left and the diff preview on the right, separated by one
+// divider. Every column keeps its own placeholder, so an empty diff never hides the file list.
 func (m Model) splitBody(height int) []string {
-	listW, previewW := m.listColumns()
-	innerH := max(innerCells(height), 0)
+	listW := m.listW
+	previewW := max(m.width-listW-1, 0)
 
-	left := frameColumn(m.listPane(innerCells(listW), max(innerH-listHeaderRows, 0)), listW, height)
-	right := frameColumn(m.previewPane(innerCells(previewW), innerH), previewW, height)
+	left := fitRows(m.listPane(listW, height), listW, height)
+	right := fitRows(m.previewPane(previewW, height), previewW, height)
+
+	divider := styles.Divider
+	glyph := "│"
+	if m.dragging {
+		divider = styles.DividerFocus
+		glyph = "┃"
+	}
+	handle := divider.Render(glyph)
 
 	out := make([]string, 0, height)
 	for row := 0; row < height; row++ {
-		out = append(out, left[row]+right[row])
-	}
-
-	if m.dragging {
-		out = m.paintSplitter(out)
+		out = append(out, left[row]+handle+right[row])
 	}
 
 	return out
-}
-
-// paintSplitter redraws the shared border with the accent colour while it is dragged.
-func (m Model) paintSplitter(rows []string) []string {
-	edge := m.splitterRect.Min.X - m.bounds.Min.X
-	handle := styles.BorderFocused.Render("│")
-
-	for row := 1; row < len(rows)-1; row++ {
-		line := rows[row]
-		if visibleCells(line) <= edge {
-			continue
-		}
-
-		rows[row] = clipCells(line, edge) + handle + tailCells(line, edge+1)
-	}
-
-	return rows
 }
 
 // visibleCells counts the printable cells of a styled line.
@@ -323,22 +347,19 @@ func tailCells(line string, cells int) string {
 	return ""
 }
 
-// listPane renders the left column: its fixed header plus the scrollable rows.
+// listPane renders the left column: the stacked group headers and their scrollable files.
 func (m Model) listPane(width, height int) []string {
-	lines := make([]string, 0, height+listHeaderRows)
-	lines = append(lines, padCells(styles.TitlePlain.Render(m.listHeader()), width))
+	rows := m.column(m.listPlaceholder(), m.scrollList, m.cursors[Changes], width, height)
+	if cursor := m.cursors[Changes] - m.scrollList; cursor >= 0 && cursor < len(rows) {
+		rows[cursor] = styles.SelectionMarker.Render("▏") + clipCells(rows[cursor], max(width-1, 0))
+	}
 
-	return append(lines, m.column(m.listPlaceholder(), m.scrollList, m.cursors[Changes], width, height)...)
+	return rows
 }
 
 // previewPane renders the right column; its first row names the diff and scrolls with it.
 func (m Model) previewPane(width, height int) []string {
 	return m.column(m.previewPlaceholder(), m.scrollPreview, m.hunkCursorRow(), width, height)
-}
-
-// listHeader names the left column and counts its rows.
-func (m Model) listHeader() string {
-	return "Cambios · " + strconv.Itoa(len(m.listRows()))
 }
 
 // frameColumn draws a rounded frame around content, exactly width by height cells.
@@ -503,31 +524,33 @@ func (m Model) stateLine() (string, bool) {
 }
 
 func (m Model) footerText() string {
-	parts := make([]string, 0, 12)
+	parts := make([]string, 0, 6)
 	if m.notice != "" {
 		parts = append(parts, m.notice)
 	}
-
-	parts = append(parts,
-		m.keys.Label(keymap.ActionGitSectionNext)+": sección",
-		m.keys.Label(keymap.ActionGitUp)+"/"+m.keys.Label(keymap.ActionGitDown)+": mover",
-	)
-
-	if m.section == Changes || m.section == Diff {
-		parts = append(parts,
-			m.keys.Label(keymap.ActionGitLayoutToggle)+": columnas",
-			m.keys.Label(keymap.ActionGitToggleList)+": lista",
-		)
-	}
+	parts = append(parts, m.keys.Label(keymap.ActionGitSectionNext)+": sección")
 
 	switch m.section {
 	case Changes:
+		parts = append(parts, "worktree", changeLabel(len(m.status.Files)))
+		if staged := len(m.status.Staged()); staged > 0 {
+			label := " preparados"
+			if staged == 1 {
+				label = " preparado"
+			}
+
+			parts = append(parts, strconv.Itoa(staged)+label)
+		}
+		if conflicts := len(m.status.Conflicts()); conflicts > 0 {
+			parts = append(parts, conflictCount(conflicts))
+		}
 		parts = append(parts,
-			m.keys.Label(keymap.ActionGitActivate)+": diff del archivo",
 			m.keys.Label(keymap.ActionGitStage)+": preparar",
 			m.keys.Label(keymap.ActionGitUnstage)+": quitar",
 			m.keys.Label(keymap.ActionGitCommit)+": commit",
 			m.keys.Label(keymap.ActionGitStash)+": stash",
+			m.keys.Label(keymap.ActionGitLayoutToggle)+": columnas",
+			m.keys.Label(keymap.ActionGitToggleList)+": lista",
 		)
 		if len(m.status.Conflicts()) > 0 {
 			parts = append(parts,
@@ -536,40 +559,36 @@ func (m Model) footerText() string {
 			)
 		}
 	case Diff:
-		parts = append(parts,
-			m.keys.Label(keymap.ActionGitHunkPrev)+"/"+m.keys.Label(keymap.ActionGitHunkNext)+": hunk",
+		parts = append(parts, m.modeLabel())
+		if hunk := m.hunkLabel(); hunk != "" {
+			parts = append(parts, hunk)
+		}
+		parts = append(parts, m.layout.String(),
 			m.keys.Label(keymap.ActionGitHunkToggle)+": marcar",
 			m.keys.Label(keymap.ActionGitDiff)+": "+m.modeLabel(),
+			m.keys.Label(keymap.ActionGitLayoutToggle)+": columnas",
 		)
-
-		switch {
-		case m.staged:
+		if m.staged {
 			parts = append(parts, m.keys.Label(keymap.ActionGitUnstage)+": quitar hunks")
-		case m.loaded:
+		} else if m.loaded {
 			parts = append(parts, m.keys.Label(keymap.ActionGitStage)+": preparar hunks")
 		}
 	case Branches:
-		parts = append(parts,
+		parts = append(parts, strconv.Itoa(len(m.branches))+" ramas",
 			m.keys.Label(keymap.ActionGitActivate)+": checkout",
-			m.keys.Label(keymap.ActionGitNewBranch)+": nueva rama",
+			m.keys.Label(keymap.ActionGitNewBranch)+": nueva",
 			m.keys.Label(keymap.ActionGitDeleteBranch)+": borrar",
 			m.keys.Label(keymap.ActionGitMerge)+": merge",
 		)
 	case Stash:
-		parts = append(parts,
+		parts = append(parts, strconv.Itoa(len(m.stashes))+" stashes",
 			m.keys.Label(keymap.ActionGitActivate)+": aplicar",
 			m.keys.Label(keymap.ActionGitStash)+": pop",
 			m.keys.Label(keymap.ActionGitDeleteBranch)+": descartar",
 		)
+	case History:
+		parts = append(parts, strconv.Itoa(len(m.history.Commits))+" commits")
 	}
-
-	parts = append(parts,
-		m.keys.Label(keymap.ActionGitFetch)+": fetch",
-		m.keys.Label(keymap.ActionGitPull)+": pull",
-		m.keys.Label(keymap.ActionGitPush)+": push",
-		m.keys.Label(keymap.ActionGitRefresh)+": refrescar",
-		m.keys.Label(keymap.ActionGitHelp)+": ayuda",
-	)
 
 	switch {
 	case m.section == Diff && m.diff.Truncated:
@@ -678,41 +697,36 @@ func (m Model) helpSection(section Section, keys ...string) []string {
 // commitLines renders the commit editor over the whole body of the panel.
 func (m Model) commitLines() []string {
 	lines := make([]string, 0, m.bodyHeight()+footerRows)
-
-	lines = append(lines, styles.TitlePlain.Render(truncate("commit · mensaje", m.width)))
-	lines = append(lines, strings.Split(m.commit.area.View(), "\n")...)
-
 	if m.writing {
-		lines = append(lines, styles.MetaPlain.Render(truncate("escribiendo el commit…", m.width)))
+		lines = append(lines, styles.ModalHint.Render("escribiendo el commit…"))
 	}
 	if m.commit.err != nil {
-		lines = append(lines, styles.FailPlain.Render(truncate("error: "+describeError(m.commit.err), m.width)))
+		lines = append(lines, styles.FailPlain.Render("error: "+describeError(m.commit.err)))
 	}
+	lines = append(lines, strings.Split(m.commit.area.View(), "\n")...)
 
-	lines = append(lines, styles.MetaPlain.Render(truncate(m.keys.Label(keymap.ActionGitCommitSave)+": confirmar · "+
-		m.keys.Label(keymap.ActionGitCommitCancel)+": cancelar · enter: nueva línea", m.width)))
+	hints := m.keys.Label(keymap.ActionGitCommitSave) + " confirma · " +
+		m.keys.Label(keymap.ActionGitCommitCancel) + " cancela · enter nueva línea"
 
-	return pad(lines, m.bodyHeight()+footerRows)
+	return m.modal("COMMIT", lines, hints)
 }
 
 // promptLines renders the one-line prompt over the whole body of the panel.
 func (m Model) promptLines() []string {
 	lines := make([]string, 0, m.bodyHeight()+footerRows)
-
-	lines = append(lines, styles.TitlePlain.Render(truncate(m.promptTitle(), m.width)))
 	lines = append(lines, m.prompt.input.View())
 
 	if m.writing {
-		lines = append(lines, styles.MetaPlain.Render(truncate("escribiendo…", m.width)))
+		lines = append(lines, styles.ModalHint.Render("escribiendo…"))
 	}
 	if m.prompt.err != nil {
-		lines = append(lines, styles.FailPlain.Render(truncate("error: "+describeError(m.prompt.err), m.width)))
+		lines = append(lines, styles.FailPlain.Render("error: "+describeError(m.prompt.err)))
 	}
 
-	lines = append(lines, styles.MetaPlain.Render(truncate(m.keys.Label(keymap.ActionGitPromptConfirm)+": confirmar · "+
-		m.keys.Label(keymap.ActionGitPromptCancel)+": cancelar", m.width)))
+	hints := m.keys.Label(keymap.ActionGitPromptConfirm) + " confirma · " +
+		m.keys.Label(keymap.ActionGitPromptCancel) + " cancela"
 
-	return pad(lines, m.bodyHeight()+footerRows)
+	return m.modal(strings.ToUpper(m.promptTitle()), lines, hints)
 }
 
 func (m Model) promptTitle() string {
@@ -726,20 +740,62 @@ func (m Model) promptTitle() string {
 // confirmLines renders the confirmation over the whole body of the panel.
 func (m Model) confirmLines() []string {
 	lines := make([]string, 0, m.bodyHeight()+footerRows)
-
-	lines = append(lines, styles.TitlePlain.Render(truncate("confirmar · "+m.confirmQuestion(), m.width)))
+	lines = append(lines, styles.ModalHint.Render(m.confirmQuestion()))
 
 	if m.writing {
-		lines = append(lines, styles.MetaPlain.Render(truncate("escribiendo…", m.width)))
+		lines = append(lines, styles.ModalHint.Render("escribiendo…"))
 	}
 	if m.confirm.err != nil {
-		lines = append(lines, styles.FailPlain.Render(truncate("error: "+describeError(m.confirm.err), m.width)))
+		lines = append(lines, styles.FailPlain.Render("error: "+describeError(m.confirm.err)))
 	}
 
-	lines = append(lines, styles.MetaPlain.Render(truncate(m.keys.Label(keymap.ActionGitConfirmYes)+": confirmar · "+
-		m.keys.Label(keymap.ActionGitConfirmNo)+": cancelar", m.width)))
+	hints := m.keys.Label(keymap.ActionGitConfirmYes) + " confirma · " +
+		m.keys.Label(keymap.ActionGitConfirmNo) + " cancela"
 
-	return pad(lines, m.bodyHeight()+footerRows)
+	return m.modal("CONFIRMAR", lines, hints)
+}
+
+// modal floats a rounded box over the body of the panel, the only place where the
+// design allows a full frame.
+func (m Model) modal(title string, body []string, hints string) []string {
+	height := m.bodyHeight() + footerRows
+	width := m.width
+
+	inner := max(min(width-10, 60), 8)
+	// The textarea renders more rows than its logical height; cap the body so the
+	// hints always fit inside the canvas.
+	if limit := max(height-6, 1); len(body) > limit {
+		body = body[:limit]
+	}
+
+	content := make([]string, 0, len(body)+2)
+	content = append(content, styles.ModalTitle.Render(truncate(title, inner)))
+	for _, line := range body {
+		content = append(content, truncate(line, inner))
+	}
+	content = append(content, styles.ModalHint.Render(truncate(hints, inner)))
+
+	box := styles.Modal.Render(strings.Join(content, "\n"))
+	boxLines := strings.Split(box, "\n")
+	boxWidth := lipgloss.Width(box)
+
+	canvas := make([]string, 0, height)
+	for row := 0; row < height; row++ {
+		canvas = append(canvas, strings.Repeat(" ", width))
+	}
+
+	left := max((width-boxWidth)/2, 0)
+	top := max((height-len(boxLines))/2, 0)
+	for index, line := range boxLines {
+		row := top + index
+		if row < 0 || row >= len(canvas) {
+			continue
+		}
+
+		canvas[row] = padCells(strings.Repeat(" ", left)+line, width)
+	}
+
+	return canvas
 }
 
 // confirmQuestion describes what the pending confirmation would do.

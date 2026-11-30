@@ -236,8 +236,8 @@ func TestModelWindowSize(t *testing.T) {
 	if m.treeRect.Dx() == 0 || m.editorRect.Dx() == 0 {
 		t.Errorf("panel rects = %v / %v, want both non-empty", m.treeRect, m.editorRect)
 	}
-	if got, want := m.gitRect.Dx()+2*borderSide, 120; got != want {
-		t.Errorf("git frame width = %d, want the full width %d", got, want)
+	if got, want := m.gitRect.Dx(), 120; got != want {
+		t.Errorf("git width = %d, want the full width %d", got, want)
 	}
 	if m.treeRect.Max.Y > m.height {
 		t.Errorf("tree rect %v exceeds the canvas", m.treeRect)
@@ -326,7 +326,7 @@ func TestHelpAndStatusbarShowTheEffectiveKeys(t *testing.T) {
 	}
 
 	status := plainCells(m.View().Content)
-	for _, want := range []string{"1/g/3 tabs", "tab foco", "h ayuda", "x / ctrl+c salir"} {
+	for _, want := range []string{"1 Files", "2 Git", "3 Docker", "h", "x / ctrl+c salir"} {
 		if !strings.Contains(status, want) {
 			t.Errorf("View() = %q, want %q", status, want)
 		}
@@ -713,7 +713,7 @@ func TestStatusbarShowsRepoAndHints(t *testing.T) {
 	m := newSized(t, deps, 200, 40)
 
 	view := m.View().Content
-	for _, want := range []string{deps.Config.Repo, "tab:", "foco:", "?", "q"} {
+	for _, want := range []string{deps.Config.Repo, "Files", "foco:", "?", "q"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View() = %q, want %q", view, want)
 		}
@@ -740,13 +740,13 @@ func TestStatusbarToastShowsTheFirstError(t *testing.T) {
 	m = drain(t, m, m.Init())
 
 	view := m.View().Content
-	if !strings.Contains(view, toastPrefix) {
+	if !strings.Contains(view, "✓") {
 		t.Fatalf("View() = %q, want the error toast", view)
 	}
 	if !strings.Contains(view, "no es un repositorio") {
 		t.Errorf("View() = %q, want the error detail", view)
 	}
-	if got := strings.Count(view, toastPrefix); got != 1 {
+	if got := strings.Count(view, "✓"); got != 1 {
 		t.Errorf("toast count = %d, want 1 (no duplicates)", got)
 	}
 }
@@ -760,17 +760,17 @@ func TestToastExpiresOnlyWithTheCurrentSequence(t *testing.T) {
 	m := newSized(t, deps, 200, 40)
 	m = drain(t, m, m.Init())
 
-	if !strings.Contains(m.View().Content, toastPrefix) {
+	if !strings.Contains(m.View().Content, "✓") {
 		t.Fatal("no toast after the error")
 	}
 
 	m = update(t, m, toastExpiredMsg{seq: m.toastSeq + 1})
-	if !strings.Contains(m.View().Content, toastPrefix) {
+	if !strings.Contains(m.View().Content, "✓") {
 		t.Error("a stale timer cleared the toast")
 	}
 
 	m = update(t, m, toastExpiredMsg{seq: m.toastSeq})
-	if strings.Contains(m.View().Content, toastPrefix) {
+	if strings.Contains(m.View().Content, "✓") {
 		t.Error("the current timer did not clear the toast")
 	}
 }
@@ -1077,13 +1077,13 @@ func TestSplitterCoversTheSharedBorder(t *testing.T) {
 	if !m.canSplit() {
 		t.Fatal("canSplit() = false, want a splitter in the Files tab")
 	}
-	if got, want := m.splitterRect.Min.X, treeW-1; got != want {
+	if got, want := m.splitterRect.Min.X, treeW; got != want {
 		t.Errorf("splitterRect.Min.X = %d, want %d", got, want)
 	}
 	if got, want := m.splitterRect.Max.X, treeW+1; got != want {
 		t.Errorf("splitterRect.Max.X = %d, want %d", got, want)
 	}
-	if got, want := m.splitterRect.Dx(), 2; got != want {
+	if got, want := m.splitterRect.Dx(), 1; got != want {
 		t.Errorf("splitterRect = %d cells wide, want %d", got, want)
 	}
 	if got, want := m.splitterRect.Min.Y, headerRows; got != want {
@@ -1100,16 +1100,13 @@ func TestTreeButtonBelongsToTheFilesTab(t *testing.T) {
 	if m.collapseRect.Dx() == 0 {
 		t.Fatal("collapseRect is empty in the Files tab, want the tree button")
 	}
-	if got, want := m.collapseRect.Max.X, 120; got != want {
-		t.Errorf("button ends at column %d, want the canvas edge %d", got, want)
-	}
 	if got := m.collapseRect.Min.X; got < m.tabRects[DockerTab].Max.X {
 		t.Errorf("button starts at column %d, want it after the last tab", got)
 	}
 	if got := m.collapseRect.Min.Y; got != tabRow {
 		t.Errorf("button row = %d, want the tab row %d", got, tabRow)
 	}
-	if row := tabRowText(t, m); !strings.HasSuffix(row, "[<]") {
+	if row := tabRowText(t, m); !strings.Contains(row, "[<] árbol") {
 		t.Errorf("tab row = %q, want the button of an expanded tree", row)
 	}
 
@@ -1124,7 +1121,7 @@ func TestTreeButtonBelongsToTheFilesTab(t *testing.T) {
 
 func TestTreeButtonFollowsTheCollapsedState(t *testing.T) {
 	collapsed := newSized(t, sizedDeps(t, config.Config{TreeCollapsed: true}), 120, 40)
-	if row := tabRowText(t, collapsed); !strings.HasSuffix(row, "[>]") {
+	if row := tabRowText(t, collapsed); !strings.Contains(row, "[>] árbol") {
 		t.Errorf("tab row = %q, want the button of a hidden tree", row)
 	}
 
@@ -1185,10 +1182,10 @@ func TestCollapsedRenderFillsTheCanvas(t *testing.T) {
 
 			bottom := headerRows + body - 1
 			top := rowCells(t, content, headerRows)
-			assertGlyph(t, top, 0, '╭')
-			assertGlyph(t, top, size.width-1, '╮')
-			assertGlyph(t, rowCells(t, content, bottom), 0, '╰')
-			assertGlyph(t, rowCells(t, content, bottom), size.width-1, '╯')
+			if strings.ContainsRune(plainCells(rows[headerRows]), '╭') || strings.ContainsRune(plainCells(rows[bottom]), '╰') {
+				t.Error("the collapsed editor must not draw a frame")
+			}
+			_ = top
 		})
 	}
 }
@@ -1198,19 +1195,19 @@ func TestLayoutSaveErrorShowsTheToast(t *testing.T) {
 
 	const detail = "no se pudo guardar el layout"
 	m = update(t, m, layoutSavedMsg{err: errors.New(detail)})
-	if view := m.View().Content; !strings.Contains(view, toastPrefix+detail) {
-		t.Fatalf("View() = %q, want the %q toast", view, toastPrefix+detail)
+	if view := m.View().Content; !strings.Contains(view, detail) {
+		t.Fatalf("View() = %q, want the %q toast", view, detail)
 	}
 
 	// The toast expires with the timer of its own sequence.
 	m = update(t, m, toastExpiredMsg{seq: m.toastSeq})
-	if strings.Contains(m.View().Content, toastPrefix) {
+	if strings.Contains(m.View().Content, "✓") {
 		t.Error("the toast survived its timer")
 	}
 
 	// A successful save is silent.
 	quiet := update(t, newSized(t, testDeps(t), 200, 40), layoutSavedMsg{})
-	if strings.Contains(quiet.View().Content, toastPrefix) {
+	if strings.Contains(quiet.View().Content, "✓") {
 		t.Errorf("View() = %q, want no toast after a successful save", quiet.View().Content)
 	}
 }

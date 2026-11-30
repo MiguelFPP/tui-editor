@@ -3,6 +3,7 @@ package app
 
 import (
 	"image"
+	"os"
 	"strings"
 	"time"
 
@@ -78,12 +79,13 @@ const (
 // Deps are the collaborators injected by the composition root. Keys carries the
 // user keymap; an empty registry falls back to the built-in defaults.
 type Deps struct {
-	Config config.Config
-	Files  ports.FileService
-	Git    ports.GitService
-	Editor ports.EditorService
-	Docker ports.DockerService
-	Keys   keymap.Registry
+	Config  config.Config
+	Version string
+	Files   ports.FileService
+	Git     ports.GitService
+	Editor  ports.EditorService
+	Docker  ports.DockerService
+	Keys    keymap.Registry
 
 	// SaveLayout persists the tree layout; nil means the layout is not persisted.
 	SaveLayout func(width int, collapsed bool) error
@@ -96,6 +98,7 @@ type Deps struct {
 // Model is the root model: it owns the tabs, the layout, the focus and the toasts.
 type Model struct {
 	cfg     config.Config
+	version string
 	files   ports.FileService
 	editors ports.EditorService
 	keys    keymap.Registry
@@ -157,6 +160,7 @@ func New(deps Deps) Model {
 
 	m := Model{
 		cfg:           deps.Config,
+		version:       deps.Version,
 		files:         deps.Files,
 		editors:       deps.Editor,
 		keys:          keys,
@@ -505,7 +509,7 @@ func (m *Model) handleMotion(msg tea.MouseMotionMsg) tea.Cmd {
 		}
 
 		width, _ := m.canvas()
-		next := clamp(msg.X+1, minTree, max(width-minEditorBox, minTree))
+		next := clamp(msg.X, minTree, max(width-minEditorBox-1, minTree))
 		if next == m.treeWidthNow(width) {
 			return nil
 		}
@@ -746,7 +750,7 @@ func (m *Model) resizeTree(delta int) tea.Cmd {
 
 	width, _ := m.canvas()
 	current := m.treeWidthNow(width)
-	next := clamp(current+delta, minTree, max(width-minEditorBox, minTree))
+	next := clamp(current+delta, minTree, max(width-minEditorBox-1, minTree))
 	if next == current {
 		return nil
 	}
@@ -876,11 +880,16 @@ func sameError(a, b error) bool {
 }
 
 func (m Model) repoLabel() string {
-	if strings.TrimSpace(m.cfg.Repo) == "" {
+	raw := strings.TrimSpace(m.cfg.Repo)
+	if raw == "" {
 		return "."
 	}
 
-	return m.cfg.Repo
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(raw, home) {
+		return "~" + strings.TrimPrefix(raw, home)
+	}
+
+	return raw
 }
 
 func (m Model) focusLabel() string {

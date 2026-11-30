@@ -69,7 +69,7 @@ func TestF2CollapsesAndExpandsTheTree(t *testing.T) {
 	if got := model.Focus(); got != FocusEditor {
 		t.Errorf("Focus() = %v, want the editor", got)
 	}
-	if row := tabRowText(t, model); !strings.HasSuffix(row, "[>]") {
+	if row := tabRowText(t, model); !strings.Contains(row, "[>]") {
 		t.Errorf("tab row = %q, want the button of a hidden tree", row)
 	}
 
@@ -87,7 +87,7 @@ func TestF2CollapsesAndExpandsTheTree(t *testing.T) {
 	if got := model.Focus(); got != FocusEditor {
 		t.Errorf("Focus() = %v, want the editor kept on expansion", got)
 	}
-	if row := tabRowText(t, model); !strings.HasSuffix(row, "[<]") {
+	if row := tabRowText(t, model); !strings.Contains(row, "[<]") {
 		t.Errorf("tab row = %q, want the button of a shown tree", row)
 	}
 }
@@ -265,7 +265,7 @@ func TestToggleKeepsTheTreeState(t *testing.T) {
 	m := newSized(t, testDeps(t), dragWidth, dragHeight)
 	m = drain(t, m, m.Init())
 
-	m = update(t, m, click(m.treeRect.Min.X, m.treeRect.Min.Y+1)) // the second row
+	m = update(t, m, click(m.treeRect.Min.X, m.treeRect.Min.Y+3)) // the second row
 	selected, ok := m.tree.Selected()
 	if !ok || selected.Path != "long.txt" {
 		t.Fatalf("Selected() = %q (%v), want long.txt before the toggles", selected.Path, ok)
@@ -313,8 +313,8 @@ func TestF2CollapseDropsTheActiveDrag(t *testing.T) {
 	if len(*calls) != 1 {
 		t.Fatalf("SaveLayout calls = %d, want only the toggle to save", len(*calls))
 	}
-	if got := (*calls)[0]; got.width != 60 || !got.collapsed {
-		t.Errorf("call = %+v, want {width:60 collapsed:true}", got)
+	if got := (*calls)[0]; got.width != 59 || !got.collapsed {
+		t.Errorf("call = %+v, want {width:59 collapsed:true}", got)
 	}
 
 	// The orphan drag is gone: its release saves nothing more.

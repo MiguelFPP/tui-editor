@@ -30,9 +30,15 @@ func TestThemesCatalog(t *testing.T) {
 			{"Name", theme.Name},
 			{"Description", theme.Description},
 			{"ChromaStyle", theme.ChromaStyle},
+			{"Canvas", theme.Canvas},
+			{"Header", theme.Header},
+			{"Selection", theme.Selection},
+			{"Divider", theme.Divider},
+			{"Modal", theme.Modal},
+			{"Foreground", theme.Foreground},
 			{"Accent", theme.Accent},
 			{"Muted", theme.Muted},
-			{"Border", theme.Border},
+			{"Purple", theme.Purple},
 			{"Green", theme.Green},
 			{"Red", theme.Red},
 		}
@@ -42,8 +48,8 @@ func TestThemesCatalog(t *testing.T) {
 			}
 		}
 
-		if theme.Accent == theme.Border {
-			t.Errorf("theme %q repeats Accent and Border as %q, want two distinct colours", theme.Name, theme.Accent)
+		if theme.Accent == theme.Divider {
+			t.Errorf("theme %q repeats Accent and Divider as %q, want two distinct colours", theme.Name, theme.Accent)
 		}
 		if chromastyles.Get(theme.ChromaStyle) == nil {
 			t.Errorf("theme %q maps to the unknown Chroma style %q", theme.Name, theme.ChromaStyle)

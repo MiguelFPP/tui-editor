@@ -7,8 +7,8 @@ import (
 	"github.com/MiguelFPP/tui-editor/internal/tui/styles"
 )
 
-// TestSplitBodyDrawsTwoFrames checks that each column is framed on its own.
-func TestSplitBodyDrawsTwoFrames(t *testing.T) {
+// TestSplitBodyUsesOneDivider checks that the columns share a single divider, not two frames.
+func TestSplitBodyUsesOneDivider(t *testing.T) {
 	m := open(t, gitFake(t))
 	m.SetSize(120, 20)
 
@@ -18,58 +18,38 @@ func TestSplitBodyDrawsTwoFrames(t *testing.T) {
 
 	body := m.body()
 	top := plain(body[0])
-	bottom := plain(body[len(body)-1])
 
-	// The top row of both frames starts with the rounded corner, and the left frame closes before
-	// the right one starts.
-	if !strings.HasPrefix(strings.TrimRight(top, " "), "╭") {
-		t.Errorf("top row = %q, want a rounded corner", top)
-	}
-	if !strings.HasPrefix(strings.TrimRight(bottom, " "), "╰") {
-		t.Errorf("bottom row = %q, want the closing corner", bottom)
+	if strings.Contains(top, "╭") || strings.Contains(top, "╮") {
+		t.Errorf("top row = %q, want no rounded frame", top)
 	}
 
-	corner := strings.Count(top, "╭")
-	if corner != 2 {
-		t.Errorf("top row = %q, want two frames, got %d corners", top, corner)
-	}
-
-	// Every row of the body keeps the panel width.
 	for index, line := range body {
 		if got := len([]rune(plain(line))); got != m.width {
 			t.Errorf("row %d width = %d, want %d", index, got, m.width)
 		}
 	}
-}
 
-// TestSplitBodyFramesUseTheBorderToken checks the frame honours the active palette.
-func TestSplitBodyFramesUseTheBorderToken(t *testing.T) {
-	m := open(t, gitFake(t))
-	m.SetSize(120, 20)
-
-	rendered := m.body()[0]
-	if !strings.Contains(rendered, "\x1b[") {
-		t.Fatalf("frame row = %q, want the border style applied", rendered)
-	}
-	if plain(rendered) == rendered {
-		t.Errorf("frame row = %q, want ANSI escapes", rendered)
+	// The divider sits exactly at the end of the list column.
+	if got := []rune(plain(body[0]))[m.listW]; got != '│' {
+		t.Errorf("divider cell = %q, want │", got)
 	}
 }
 
-// TestListColumnKeepsItsHeader checks the left column names itself and counts its rows.
-func TestListColumnKeepsItsHeader(t *testing.T) {
+// TestListColumnKeepsItsHeaders checks the left column stacks both groups and counts each one.
+func TestListColumnKeepsItsHeaders(t *testing.T) {
 	m := open(t, gitFake(t))
 	m.SetSize(120, 20)
 
 	body := plain(strings.Join(m.body(), "\n"))
-	if !strings.Contains(body, "Cambios · 5") {
-		t.Errorf("body = %q, want the list header with its count", body)
+	for _, want := range []string{"CAMBIOS · 3", "PREPARADOS · 2"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body = %q, want %q", body, want)
+		}
 	}
 
-	// The header sits on the first inner row, one cell inside the frame.
-	header := plain(m.body()[1])
-	if !strings.HasPrefix(header, "│Cambios · 5") {
-		t.Errorf("header row = %q, want it inside the frame", header)
+	header := plain(m.body()[0])
+	if !strings.HasPrefix(header, "CAMBIOS · 3") {
+		t.Errorf("header row = %q, want the worktree group at the top of the list", header)
 	}
 }
 
@@ -82,17 +62,23 @@ func TestListClickLandsOnTheRowUnderTheCursorAfterFraming(t *testing.T) {
 		t.Fatal("120 cells must split")
 	}
 
-	// The header row of the list belongs to no row: the click is ignored.
+	// The first visible row is the CAMBIOS group header: the click is ignored.
 	x := m.listRect.Min.X + 1
-	header := clickAt(t, m, x, m.listRect.Min.Y-listHeaderRows)
-	if got := header.cursors[Changes]; got != 0 {
-		t.Errorf("cursors[Changes] = %d after clicking the header, want 0", got)
+	header := clickAt(t, m, x, m.listRect.Min.Y)
+	if got := header.cursors[Changes]; got != 1 {
+		t.Errorf("cursors[Changes] = %d after clicking the group header, want 1", got)
 	}
 
-	// The second visible row of the list is index 1.
+	// The second visible row is the first file of the group.
 	next := clickAt(t, header, x, header.listRect.Min.Y+1)
 	if got := next.cursors[Changes]; got != 1 {
 		t.Errorf("cursors[Changes] = %d, want 1", got)
+	}
+
+	// The PREPARADOS header sits between both groups and is not selectable.
+	prepared := clickAt(t, next, x, next.listRect.Min.Y+4)
+	if got := prepared.cursors[Changes]; got != 1 {
+		t.Errorf("cursors[Changes] = %d after clicking the prepared header, want 1", got)
 	}
 }
 
