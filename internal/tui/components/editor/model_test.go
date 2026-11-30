@@ -273,8 +273,8 @@ func TestPreviewWindowSizeMsgResizes(t *testing.T) {
 	if got := m.viewport.Width(); got != 32 {
 		t.Errorf("viewport.Width() = %d, want 32", got)
 	}
-	if got := m.viewport.Height(); got != 3 {
-		t.Errorf("viewport.Height() = %d, want 3 (4 rows minus the header)", got)
+	if got := m.viewport.Height(); got != 2 {
+		t.Errorf("viewport.Height() = %d, want 2 (4 rows minus the header and the footer)", got)
 	}
 }
 
@@ -283,23 +283,39 @@ func TestPreviewSetSizeKeepsScrollPosition(t *testing.T) {
 	m = scroll(t, m, key(tea.KeyPgDown))
 	m = scroll(t, m, key(tea.KeyPgDown))
 
-	if got := m.viewport.YOffset(); got != 10 {
-		t.Fatalf("YOffset() = %d, want 10", got)
+	if got := m.viewport.YOffset(); got != 8 {
+		t.Fatalf("YOffset() = %d, want 8", got)
 	}
 
 	m.SetSize(40, 8)
-	if got := m.viewport.YOffset(); got != 10 {
-		t.Errorf("YOffset() = %d after growing, want 10", got)
+	if got := m.viewport.YOffset(); got != 8 {
+		t.Errorf("YOffset() = %d after growing, want 8", got)
 	}
 
 	m.SetSize(40, 3)
-	if got := m.viewport.YOffset(); got != 10 {
-		t.Errorf("YOffset() = %d after shrinking, want 10", got)
+	if got := m.viewport.YOffset(); got != 8 {
+		t.Errorf("YOffset() = %d after shrinking, want 8", got)
 	}
 
 	m.SetSize(40, 40)
 	if got := m.viewport.YOffset(); got != 0 {
 		t.Errorf("YOffset() = %d when everything fits, want 0", got)
+	}
+}
+
+func TestFooterShowsThePreviewMetadata(t *testing.T) {
+	m := open(t, "main.go", 80, goldenHeight)
+
+	view := visible(m.View())
+	for _, want := range []string{"Chroma", "resaltado por lexer", "números de línea", "scroll con rueda"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View() = %q, want %q", view, want)
+		}
+	}
+
+	m = send(t, m, typed('e'))
+	if view := visible(m.View()); !strings.Contains(view, "ctrl+s guarda") {
+		t.Errorf("View() = %q, want the draft shortcuts in the footer", view)
 	}
 }
 
@@ -310,8 +326,8 @@ func TestPreviewSmallSizesDoNotPanic(t *testing.T) {
 		t.Run(strconv.Itoa(size.width)+"x"+strconv.Itoa(size.height), func(t *testing.T) {
 			m.SetSize(size.width, size.height)
 
-			if got := m.viewport.Height(); got != max(size.height-headerRows, 0) {
-				t.Errorf("viewport.Height() = %d, want %d", got, max(size.height-headerRows, 0))
+			if got := m.viewport.Height(); got != max(size.height-headerRows-footerRows, 0) {
+				t.Errorf("viewport.Height() = %d, want %d", got, max(size.height-headerRows-footerRows, 0))
 			}
 			_ = m.View()
 		})
@@ -363,7 +379,7 @@ func TestPreviewScrollsWithKeyboardAndWheel(t *testing.T) {
 }
 
 func TestPreviewNumbersAreRightAligned(t *testing.T) {
-	m := open(t, "long.txt", 40, 6)
+	m := open(t, "long.txt", 40, 7)
 	view := visible(m.View())
 
 	for _, want := range []string{" 1 │ line-1", " 5 │ line-5"} {
@@ -372,7 +388,7 @@ func TestPreviewNumbersAreRightAligned(t *testing.T) {
 		}
 	}
 
-	m = open(t, "long.txt", 40, 6)
+	m = open(t, "long.txt", 40, 7)
 	for range 4 {
 		m = scroll(t, m, key(tea.KeyPgDown))
 	}
@@ -546,7 +562,7 @@ func TestNewDiffRendersInMemoryDiff(t *testing.T) {
 	}
 
 	m := NewDiff(diff)
-	m.SetSize(40, 5)
+	m.SetSize(40, 6)
 
 	if cmd := m.Init(); cmd != nil {
 		t.Fatal("the diff preview produced a command, want nil: it must not read files")

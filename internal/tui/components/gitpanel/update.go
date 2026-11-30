@@ -456,7 +456,11 @@ func (m *Model) moveCursor(delta int) {
 		return
 	}
 
-	m.cursors[m.section] = min(max(m.cursors[m.section]+delta, 0), rows-1)
+	if m.section == Changes {
+		m.cursors[Changes] = m.stepChangeCursor(m.cursors[Changes], delta, rows)
+	} else {
+		m.cursors[m.section] = min(max(m.cursors[m.section]+delta, 0), rows-1)
+	}
 	m.scrollToCursor(m.section)
 
 	// The left column of the split body follows the cursor of the Changes section.
@@ -470,12 +474,15 @@ func (m *Model) moveCursor(delta int) {
 func (m *Model) activate() tea.Cmd {
 	switch m.section {
 	case Changes:
-		file, ok := m.selectedFile()
+		entry, ok := m.selectedEntry()
 		if !ok {
 			return nil
 		}
 
-		return m.loadDiff(file.Path)
+		// The group decides the side of the index the diff is read from.
+		m.staged = entry.staged
+
+		return m.loadDiff(entry.file.Path)
 	case Branches:
 		return m.checkoutKey()
 	case Stash:

@@ -48,7 +48,6 @@ func TestSplitShowsListAndPreview(t *testing.T) {
 	m := open(t, twoHunkFake(t))
 	m.SetSize(120, 20)
 
-	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))
 
 	body := plain(strings.Join(m.body(), "\n"))
@@ -71,7 +70,6 @@ func TestSplitColumnsScrollIndependently(t *testing.T) {
 	m := open(t, twoHunkFake(t))
 	m.SetSize(120, 6)
 
-	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))
 	m = goTo(t, m, Diff)
 

@@ -61,7 +61,17 @@ func (m Model) headerLine() string {
 func (m Model) Summary() string {
 	switch m.section {
 	case Changes:
-		return "worktree · " + changeLabel(len(m.status.Files))
+		summary := changeLabel(len(m.status.Files))
+		if staged := len(m.status.Staged()); staged > 0 {
+			label := " preparados"
+			if staged == 1 {
+				label = " preparado"
+			}
+
+			summary += " · " + strconv.Itoa(staged) + label
+		}
+
+		return "worktree · " + summary
 	case Diff:
 		return m.modeLabel() + " · " + strconv.Itoa(len(m.diff.Hunks)) + " hunks"
 	case Branches:
@@ -337,32 +347,19 @@ func tailCells(line string, cells int) string {
 	return ""
 }
 
-// listPane renders the left column: its fixed header plus the scrollable rows.
+// listPane renders the left column: the stacked group headers and their scrollable files.
 func (m Model) listPane(width, height int) []string {
-	lines := make([]string, 0, height)
-	lines = append(lines, padCells(styles.SectionTitle.Render(m.listHeader()), width))
-
-	rows := m.column(m.listPlaceholder(), m.scrollList, m.cursors[Changes], width, max(height-listHeaderRows, 0))
+	rows := m.column(m.listPlaceholder(), m.scrollList, m.cursors[Changes], width, height)
 	if cursor := m.cursors[Changes] - m.scrollList; cursor >= 0 && cursor < len(rows) {
 		rows[cursor] = styles.SelectionMarker.Render("▏") + clipCells(rows[cursor], max(width-1, 0))
 	}
 
-	return append(lines, rows...)
+	return rows
 }
 
 // previewPane renders the right column; its first row names the diff and scrolls with it.
 func (m Model) previewPane(width, height int) []string {
 	return m.column(m.previewPlaceholder(), m.scrollPreview, m.hunkCursorRow(), width, height)
-}
-
-// listHeader names the left column and counts its rows, including the prepared ones.
-func (m Model) listHeader() string {
-	header := "CAMBIOS · " + strconv.Itoa(len(m.listRows()))
-	if staged := len(m.status.Staged()); staged > 0 {
-		header += " · " + strconv.Itoa(staged) + " preparados"
-	}
-
-	return header
 }
 
 // frameColumn draws a rounded frame around content, exactly width by height cells.
@@ -537,7 +534,12 @@ func (m Model) footerText() string {
 	case Changes:
 		parts = append(parts, "worktree", changeLabel(len(m.status.Files)))
 		if staged := len(m.status.Staged()); staged > 0 {
-			parts = append(parts, strconv.Itoa(staged)+" preparado")
+			label := " preparados"
+			if staged == 1 {
+				label = " preparado"
+			}
+
+			parts = append(parts, strconv.Itoa(staged)+label)
 		}
 		if conflicts := len(m.status.Conflicts()); conflicts > 0 {
 			parts = append(parts, conflictCount(conflicts))

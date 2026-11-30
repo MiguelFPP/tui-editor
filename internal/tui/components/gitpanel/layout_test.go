@@ -145,11 +145,11 @@ func TestColumnRectsTileTheBody(t *testing.T) {
 		t.Errorf("previewRect.Max.X = %d, want %d", got, want)
 	}
 
-	// The left column also skips its own header row.
-	if got, want := m.listRect.Min.Y, bodyTop+listHeaderRows; got != want {
+	// Both columns share the full body: the Changes section paints its group headers inside.
+	if got, want := m.listRect.Min.Y, bodyTop; got != want {
 		t.Errorf("listRect.Min.Y = %d, want %d", got, want)
 	}
-	if got, want := m.listRect.Dy(), max(m.bodyHeight()-listHeaderRows, 0); got != want {
+	if got, want := m.listRect.Dy(), m.bodyHeight(); got != want {
 		t.Errorf("listRect height = %d, want %d", got, want)
 	}
 	if got, want := m.previewRect.Dy(), m.bodyHeight(); got != want {

@@ -35,19 +35,21 @@ func TestSplitBodyUsesOneDivider(t *testing.T) {
 	}
 }
 
-// TestListColumnKeepsItsHeader checks the left column names itself and counts its rows.
-func TestListColumnKeepsItsHeader(t *testing.T) {
+// TestListColumnKeepsItsHeaders checks the left column stacks both groups and counts each one.
+func TestListColumnKeepsItsHeaders(t *testing.T) {
 	m := open(t, gitFake(t))
 	m.SetSize(120, 20)
 
 	body := plain(strings.Join(m.body(), "\n"))
-	if !strings.Contains(body, "CAMBIOS · 5") {
-		t.Errorf("body = %q, want the list header with its count", body)
+	for _, want := range []string{"CAMBIOS · 3", "PREPARADOS · 2"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body = %q, want %q", body, want)
+		}
 	}
 
 	header := plain(m.body()[0])
-	if !strings.HasPrefix(header, "CAMBIOS · 5") {
-		t.Errorf("header row = %q, want it at the top of the list", header)
+	if !strings.HasPrefix(header, "CAMBIOS · 3") {
+		t.Errorf("header row = %q, want the worktree group at the top of the list", header)
 	}
 }
 
@@ -60,17 +62,23 @@ func TestListClickLandsOnTheRowUnderTheCursorAfterFraming(t *testing.T) {
 		t.Fatal("120 cells must split")
 	}
 
-	// The header row of the list belongs to no row: the click is ignored.
+	// The first visible row is the CAMBIOS group header: the click is ignored.
 	x := m.listRect.Min.X + 1
-	header := clickAt(t, m, x, m.listRect.Min.Y-listHeaderRows)
-	if got := header.cursors[Changes]; got != 0 {
-		t.Errorf("cursors[Changes] = %d after clicking the header, want 0", got)
+	header := clickAt(t, m, x, m.listRect.Min.Y)
+	if got := header.cursors[Changes]; got != 1 {
+		t.Errorf("cursors[Changes] = %d after clicking the group header, want 1", got)
 	}
 
-	// The second visible row of the list is index 1.
+	// The second visible row is the first file of the group.
 	next := clickAt(t, header, x, header.listRect.Min.Y+1)
 	if got := next.cursors[Changes]; got != 1 {
 		t.Errorf("cursors[Changes] = %d, want 1", got)
+	}
+
+	// The PREPARADOS header sits between both groups and is not selectable.
+	prepared := clickAt(t, next, x, next.listRect.Min.Y+4)
+	if got := prepared.cursors[Changes]; got != 1 {
+		t.Errorf("cursors[Changes] = %d after clicking the prepared header, want 1", got)
 	}
 }
 

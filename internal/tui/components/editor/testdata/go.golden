@@ -5,4 +5,4 @@
 4 │
 5 │ // Saluda imprime un saludo.
 6 │ func main() {
-7 │     fmt.Println("hola")
+Chroma · resaltado por lexer · números de línea

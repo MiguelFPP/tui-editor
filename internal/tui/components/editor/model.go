@@ -27,6 +27,7 @@ const (
 	defaultWidth  = 80
 	defaultHeight = 20
 	headerRows    = 1
+	footerRows    = 1
 	tabWidth      = 4
 
 	// wheelStep is the number of rows one wheel notch moves the draft.
@@ -237,27 +238,74 @@ func wheelDelta(button tea.MouseButton) int {
 	}
 }
 
-// View renders the header plus the body: the draft, a state line or the preview.
+// View renders the header, the body and the technical footer above the status bar.
 func (m Model) View() string {
-	lines := []string{m.header()}
+	body := padRows(m.bodyLines(), m.bodyHeight(), m.width)
 
-	switch {
-	case m.editing:
-		lines = append(lines, m.draftBody())
-	default:
-		if state, ok := m.stateLine(); ok {
-			lines = append(lines, state)
-
-			break
-		}
-		if m.saveErr != nil {
-			lines = append(lines, styles.FailPlain.Render("error: "+describeError(m.saveErr)))
-		}
-
-		lines = append(lines, m.viewport.View())
-	}
+	lines := make([]string, 0, len(body)+headerRows+footerRows)
+	lines = append(lines, m.header())
+	lines = append(lines, body...)
+	lines = append(lines, m.footerLine())
 
 	return strings.Join(lines, "\n")
+}
+
+// bodyLines renders the draft, a state line or the preview.
+func (m Model) bodyLines() []string {
+	if m.editing {
+		return strings.Split(m.draftBody(), "\n")
+	}
+
+	if state, ok := m.stateLine(); ok {
+		return []string{state}
+	}
+
+	body := make([]string, 0, m.bodyHeight())
+	if m.saveErr != nil {
+		body = append(body, styles.FailPlain.Render("error: "+describeError(m.saveErr)))
+	}
+
+	return append(body, strings.Split(m.viewport.View(), "\n")...)
+}
+
+// padRows fills the body to height rows so the footer stays at the bottom.
+func padRows(rows []string, height, width int) []string {
+	out := make([]string, 0, max(height, 0))
+	for index := 0; index < height; index++ {
+		line := ""
+		if index < len(rows) {
+			line = rows[index]
+		}
+
+		out = append(out, padCells(line, width))
+	}
+
+	return out
+}
+
+// footerText is the technical line above the status bar: how the preview is rendered.
+func (m Model) footerText() string {
+	parts := make([]string, 0, 4)
+	if m.editing {
+		parts = append(parts,
+			"Chroma", "resaltado por lexer",
+			m.keys.Label(keymap.ActionEditorSave)+" guarda",
+			m.keys.Label(keymap.ActionEditorCancel)+" cancela",
+		)
+	} else if m.mode == modeDiff {
+		parts = append(parts, "diff", "scroll con rueda")
+	} else if m.path.IsZero() {
+		parts = append(parts, "sin archivo")
+	} else {
+		parts = append(parts, "Chroma", "resaltado por lexer", "números de línea", "scroll con rueda")
+	}
+
+	return strings.Join(parts, " · ")
+}
+
+// footerLine paints the technical line across the editor width.
+func (m Model) footerLine() string {
+	return padCells(styles.FooterMeta.Render(m.footerText()), m.width)
 }
 
 // SetSize resizes the draft and the viewport, and keeps the scroll position the content allows.
@@ -553,7 +601,7 @@ func (m Model) stateLine() (string, bool) {
 }
 
 func (m Model) bodyHeight() int {
-	return max(m.height-headerRows, 0)
+	return max(m.height-headerRows-footerRows, 0)
 }
 
 func describeError(err error) string {

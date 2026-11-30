@@ -290,8 +290,8 @@ func TestKeyboardNavigation(t *testing.T) {
 	if node, _ := m.Selected(); node.Path != "README.md" {
 		t.Errorf("Selected().Path = %q, want %q", node.Path, "README.md")
 	}
-	if m.offset != 2 {
-		t.Errorf("offset = %d, want 2 to keep the cursor visible", m.offset)
+	if m.offset != 3 {
+		t.Errorf("offset = %d, want 3 to keep the cursor visible", m.offset)
 	}
 
 	m, _ = m.Update(key(tea.KeyDown))
@@ -300,11 +300,11 @@ func TestKeyboardNavigation(t *testing.T) {
 	}
 
 	m, _ = m.Update(key(tea.KeyPgUp))
-	if m.cursor != 1 {
-		t.Errorf("pgup: cursor = %d, want 1", m.cursor)
+	if m.cursor != 2 {
+		t.Errorf("pgup: cursor = %d, want 2", m.cursor)
 	}
-	if m.offset != 0 {
-		t.Errorf("pgup: offset = %d, want 0", m.offset)
+	if m.offset != 2 {
+		t.Errorf("pgup: offset = %d, want 2", m.offset)
 	}
 
 	m, _ = m.Update(key(tea.KeyHome))
@@ -547,8 +547,8 @@ func TestMouseWheelScrollsOffset(t *testing.T) {
 	if cmd != nil {
 		t.Error("the wheel produced a command, want nil")
 	}
-	if m.offset != 1 {
-		t.Errorf("offset = %d, want 1", m.offset)
+	if m.offset != 2 {
+		t.Errorf("offset = %d, want 2", m.offset)
 	}
 
 	m, _ = m.Update(tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelUp})
@@ -634,6 +634,17 @@ func TestMissingServiceReportsAnError(t *testing.T) {
 	}
 }
 
+func TestFooterShowsTheTreeShortcuts(t *testing.T) {
+	m := loadRoot(t, treeFake(t))
+
+	view := plain(m.View())
+	for _, want := range []string{"enter abre", "→ expande", "/ filtra"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View() = %q, want %q", view, want)
+		}
+	}
+}
+
 func TestSetBoundsRecomputesViewport(t *testing.T) {
 	m := loadRoot(t, treeFake(t))
 
@@ -641,11 +652,11 @@ func TestSetBoundsRecomputesViewport(t *testing.T) {
 	if m.bounds.Min.X != 3 || m.bounds.Min.Y != 4 || m.bounds.Dx() != 20 || m.bounds.Dy() != 4 {
 		t.Fatalf("bounds = %v, want the requested rectangle", m.bounds)
 	}
-	if len(m.rowRects) != 2 {
-		t.Fatalf("len(rowRects) = %d, want 2", len(m.rowRects))
+	if len(m.rowRects) != 1 {
+		t.Fatalf("len(rowRects) = %d, want 1 (4 rows minus the header and the footer)", len(m.rowRects))
 	}
-	if m.rowRects[0].Min.Y != 6 || m.rowRects[1].Min.Y != 7 {
-		t.Errorf("rowRects = %v, want rows at y=6 and y=7", m.rowRects)
+	if m.rowRects[0].Min.Y != 6 {
+		t.Errorf("rowRects = %v, want the first row at y=6", m.rowRects)
 	}
 	if m.rowRects[0].Min.X != 3 || m.rowRects[0].Max.X != 23 {
 		t.Errorf("rowRects[0] = %v, want x from 3 to 23", m.rowRects[0])

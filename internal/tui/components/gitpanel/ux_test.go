@@ -37,21 +37,33 @@ func TestClickSelectsTheRowUnderTheCursor(t *testing.T) {
 		t.Errorf("cursor after the click = %d, want 2", got)
 	}
 
+	// The CAMBIOS group header belongs to no file: the selection does not move.
 	m = clickAt(t, m, 4, bodyRowY(6, 0))
-	if got := m.cursors[Changes]; got != 0 {
-		t.Errorf("cursor after the first row = %d, want 0", got)
+	if got := m.cursors[Changes]; got != 2 {
+		t.Errorf("cursor after the group header = %d, want 2", got)
 	}
 
+	m = clickAt(t, m, 10, bodyRowY(6, 3))
+	if got := m.cursors[Changes]; got != 3 {
+		t.Errorf("cursor on the last worktree row = %d, want 3", got)
+	}
+
+	// The PREPARADOS header is not selectable either.
 	m = clickAt(t, m, 10, bodyRowY(6, 4))
-	if got := m.cursors[Changes]; got != 4 {
-		t.Errorf("cursor on the last row = %d, want 4", got)
+	if got := m.cursors[Changes]; got != 3 {
+		t.Errorf("cursor after the prepared header = %d, want 3", got)
 	}
 
-	// Below the last row, on the header and outside the panel the selection does not move.
-	for _, point := range [][2]int{{10, bodyRowY(6, 5)}, {10, 6}, {10, bodyRowY(6, 1) + 40}} {
+	m = clickAt(t, m, 10, bodyRowY(6, 6))
+	if got := m.cursors[Changes]; got != 6 {
+		t.Errorf("cursor on the last prepared row = %d, want 6", got)
+	}
+
+	// Below the last row, on the chrome and outside the panel the selection does not move.
+	for _, point := range [][2]int{{10, bodyRowY(6, 7)}, {10, 6}, {10, bodyRowY(6, 1) + 40}} {
 		m = clickAt(t, m, point[0], point[1])
-		if got := m.cursors[Changes]; got != 4 {
-			t.Errorf("cursor after a click at %v = %d, want 4", point, got)
+		if got := m.cursors[Changes]; got != 6 {
+			t.Errorf("cursor after a click at %v = %d, want 6", point, got)
 		}
 	}
 }

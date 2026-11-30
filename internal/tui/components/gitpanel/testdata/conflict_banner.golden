@@ -1,16 +1,16 @@
  GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
   Cambios    Diff    Ramas    Stash    Historial
-A. staged.txt
+CAMBIOS · 3
 .M normal.txt
 ?? nuevo.txt · sin seguimiento
-R. renamed space.txt · renombrado desde with space.txt
 UU conflict.txt · conflicto
+PREPARADOS · 2
+A. staged.txt
+R. renamed space.txt · renombrado desde with space.txt
 
 
 
 
 
 
-
-
-tab: sección · worktree · 5 cambios · 2 preparado · 1 conflicto · s: preparar ·…
+tab: sección · worktree · 5 cambios · 2 preparados · 1 conflicto · s: preparar …
