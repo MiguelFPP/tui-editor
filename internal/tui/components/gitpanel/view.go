@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
+	"github.com/MiguelFPP/tui-editor/internal/tui/common"
 	"github.com/MiguelFPP/tui-editor/internal/tui/keymap"
 	"github.com/MiguelFPP/tui-editor/internal/tui/styles"
 )
@@ -36,6 +37,9 @@ func (m Model) View() string {
 		for _, line := range m.helpLines() {
 			lines = append(lines, truncate(line, m.width))
 		}
+	case m.detail.open:
+		lines = append(lines, m.detailLines()...)
+		lines = append(lines, styles.MetaPlain.Render(truncate(m.detailFooterText(), m.width)))
 	case m.confirm.open:
 		lines = append(lines, m.confirmLines()...)
 	case m.prompt.open:
@@ -587,7 +591,9 @@ func (m Model) footerText() string {
 			m.keys.Label(keymap.ActionGitDeleteBranch)+": descartar",
 		)
 	case History:
-		parts = append(parts, strconv.Itoa(len(m.history.Commits))+" commits")
+		parts = append(parts, strconv.Itoa(len(m.history.Commits))+" commits",
+			m.keys.Label(keymap.ActionGitActivate)+": detalle",
+		)
 	}
 
 	switch {
@@ -602,6 +608,132 @@ func (m Model) footerText() string {
 	}
 
 	return strings.Join(parts, " · ")
+}
+
+// detailFooterText names the keys of the commit detail and what it contains.
+func (m Model) detailFooterText() string {
+	additions, deletions := m.detail.data.Totals()
+	parts := []string{
+		m.keys.Label(keymap.ActionGitBack) + " vuelve",
+		m.keys.Label(keymap.ActionGitUp) + ", " + m.keys.Label(keymap.ActionGitDown) + " scroll",
+		detailTotals(len(m.detail.data.Files), additions, deletions),
+	}
+	if m.detail.data.Truncated {
+		parts = append(parts, "detalle truncado")
+	}
+
+	return strings.Join(parts, " · ")
+}
+
+// detailLines is the visible window of the commit detail: loading, failure or the cached body.
+func (m Model) detailLines() []string {
+	height := m.bodyHeight()
+	rows := m.detail.body
+
+	switch {
+	case m.detail.loading:
+		rows = []string{m.detailLoadingRow()}
+	case m.detail.err != nil:
+		rows = []string{m.detailErrorRow()}
+	}
+
+	start := m.clampOffset(m.detail.scroll, len(rows), height)
+	end := min(start+height, len(rows))
+
+	window := make([]string, 0, height)
+	for i := start; i < end; i++ {
+		window = append(window, truncate(rows[i], m.width))
+	}
+
+	return pad(window, height)
+}
+
+// detailLoadingRow is the row shown while the commit detail is read.
+func (m Model) detailLoadingRow() string {
+	return styles.MetaPlain.Render("cargando commit…")
+}
+
+// detailErrorRow is the row shown when the commit detail cannot be read.
+func (m Model) detailErrorRow() string {
+	return styles.FailPlain.Render(truncate("error: "+describeError(m.detail.err), m.width))
+}
+
+// renderDetailBody renders the commit header, its message body and every file diff.
+func (m Model) renderDetailBody() []string {
+	commit := m.detail.commit
+	short := commit.ShortHash
+	if short == "" {
+		short = truncateHash(commit.Hash)
+	}
+
+	header := "commit " + short
+	if commit.Author != "" {
+		header += " · " + commit.Author
+	}
+	if !commit.Date.IsZero() {
+		header += " · " + commit.Date.Format("2006-01-02 15:04")
+	}
+
+	lines := []string{styles.SectionTitle.Render(truncate(header, m.width))}
+	if commit.Subject != "" {
+		lines = append(lines, truncate(commit.Subject, m.width))
+	}
+
+	if body := strings.TrimRight(m.detail.data.Body, "\n"); body != "" {
+		lines = append(lines, "")
+		for _, line := range strings.Split(body, "\n") {
+			lines = append(lines, truncate(line, m.width))
+		}
+	}
+
+	additions, deletions := m.detail.data.Totals()
+	lines = append(lines, "")
+	lines = append(lines,
+		styles.MetaPlain.Render(truncate(detailTotals(len(m.detail.data.Files), additions, deletions), m.width)))
+
+	if len(m.detail.data.Files) == 0 {
+		lines = append(lines, styles.MetaPlain.Render(truncate("sin archivos", m.width)))
+
+		return lines
+	}
+
+	for _, file := range m.detail.data.Files {
+		lines = append(lines, styles.SectionTitle.Render(truncate(detailFileHeader(file), m.width)))
+		if rendered := common.RenderDiff(file, m.width, true); rendered != "" {
+			lines = append(lines, strings.Split(rendered, "\n")...)
+		}
+	}
+
+	if m.detail.data.Truncated {
+		lines = append(lines, styles.MetaPlain.Render(truncate("detalle truncado", m.width)))
+	}
+
+	return lines
+}
+
+// detailTotals summarizes the files of a commit and their line changes.
+func detailTotals(files, additions, deletions int) string {
+	label := strconv.Itoa(files) + " archivos"
+	if files == 1 {
+		label = "1 archivo"
+	}
+
+	return label + " · +" + strconv.Itoa(additions) + " -" + strconv.Itoa(deletions)
+}
+
+// detailFileHeader names one file of the commit with its own line changes.
+func detailFileHeader(file domain.Diff) string {
+	path := display(file.Path)
+	if !file.OrigPath.IsZero() && file.OrigPath != file.Path {
+		path = display(file.OrigPath) + " → " + path
+	}
+
+	label := path + " · +" + strconv.Itoa(file.Additions) + " -" + strconv.Itoa(file.Deletions)
+	if file.Binary {
+		label += " · binario"
+	}
+
+	return label
 }
 
 func (m Model) modeLabel() string {
@@ -665,6 +797,7 @@ func (m Model) helpLines() []string {
 	)...)
 	lines = append(lines, m.helpSection(History,
 		helpRow(m.keys.Label(keymap.ActionGitUp)+", "+m.keys.Label(keymap.ActionGitDown), "recorrer los commits (solo lectura)"),
+		helpRow(m.keys.Label(keymap.ActionGitActivate), "abrir el detalle del commit"),
 	)...)
 
 	return append(lines,

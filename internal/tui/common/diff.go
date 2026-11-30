@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/tui/styles"
@@ -34,40 +35,67 @@ type DiffSides struct {
 // the line its number names, so a lexer that spans several lines stays right; a side without usable
 // content keeps the per-column highlighting.
 func RenderDiffSplitSides(d domain.Diff, width int, color bool, sides DiffSides) string {
+	return RenderDiffSplitLayout(d, width, color, sides).Body
+}
+
+// SplitLayout is the rendered aligned diff and the display rows of every hunk.
+type SplitLayout struct {
+	Body     string
+	HunkRows []int // display rows per hunk, title included
+}
+
+// RenderDiffSplitLayout renders the aligned diff and the display rows each hunk took, so the hunk
+// cursor and the clicks follow the wrapped rows instead of the raw lines.
+func RenderDiffSplitLayout(d domain.Diff, width int, color bool, sides DiffSides) SplitLayout {
 	switch {
 	case d.Binary:
-		return RenderDiff(d, width, color)
+		return SplitLayout{Body: RenderDiff(d, width, color)}
 	case d.IsEmpty():
-		return RenderDiff(d, width, color)
+		return SplitLayout{Body: RenderDiff(d, width, color)}
 	}
 
-	lines := renderAlignedHunks(d.Path, domain.AlignDiff(d), width, color, exactSides(d, color, sides))
+	lines, counts := renderAlignedHunks(d.Path, domain.AlignDiff(d), width, color, exactSides(d, color, sides))
 	if d.Truncated {
 		lines = append(lines, styled(styles.MetaPlain, fit("diff truncado", width), color))
 	}
 
-	return strings.Join(lines, "\n")
+	return SplitLayout{Body: strings.Join(lines, "\n"), HunkRows: counts}
 }
 
-// renderAlignedHunks renders every aligned hunk with the text of each cell already resolved.
-func renderAlignedHunks(path domain.RelPath, aligned []domain.AlignedHunk, width int, color bool, exact alignedSides) []string {
+// renderAlignedHunks renders every aligned hunk with the text of each cell already resolved and
+// reports the display rows of each one, its title included: a long line takes as many rows as it
+// needs, so both columns grow together and the hunk spans stay valid.
+func renderAlignedHunks(path domain.RelPath, aligned []domain.AlignedHunk, width int, color bool, exact alignedSides) ([]string, []int) {
 	lines := make([]string, 0, len(aligned)*8)
+	counts := make([]int, 0, len(aligned))
 
 	for _, hunk := range aligned {
 		lines = append(lines, styled(styles.DiffHeader, fit(hunkTitle(hunk.Hunk), width), color))
+		rows := 1 // the title of the hunk
 
-		oldWidth, newWidth := splitNumberWidths(hunk.Rows)
 		sideWidth := splitSideWidth(width)
-		oldText, newText := hunkTexts(path, hunk.Rows, splitSideTextWidth(sideWidth, oldWidth, newWidth), color, exact)
+		oldWidth, newWidth := splitNumberWidths(hunk.Rows)
+		textWidth := splitSideTextWidth(sideWidth, oldWidth, newWidth)
+		oldText, newText := hunkTexts(path, hunk.Rows, color, exact)
 
 		for index, row := range hunk.Rows {
-			lines = append(lines,
-				splitCell(row.Old, oldText[index], oldWidth, sideWidth, color)+splitSeparator+
-					splitCell(row.New, newText[index], newWidth, sideWidth, color))
+			oldChunks := splitChunks(sideBody(row.Old, oldText[index]), textWidth)
+			newChunks := splitChunks(sideBody(row.New, newText[index]), textWidth)
+			height := max(len(oldChunks), len(newChunks))
+
+			for chunk := range height {
+				lines = append(lines,
+					splitChunk(row.Old, oldChunks, chunk, oldWidth, sideWidth, color)+splitSeparator+
+						splitChunk(row.New, newChunks, chunk, newWidth, sideWidth, color))
+			}
+
+			rows += height
 		}
+
+		counts = append(counts, rows)
 	}
 
-	return lines
+	return lines, counts
 }
 
 // alignedSides is the coloured whole file of each side; ok enables the mapping by line number.
@@ -101,17 +129,17 @@ func exactSides(d domain.Diff, color bool, sides DiffSides) alignedSides {
 }
 
 // hunkTexts resolves both columns of a hunk; the fallback stays per side.
-func hunkTexts(path domain.RelPath, rows []domain.SplitRow, width int, color bool, exact alignedSides) ([]string, []string) {
+func hunkTexts(path domain.RelPath, rows []domain.SplitRow, color bool, exact alignedSides) ([]string, []string) {
 	if !exact.oldOK && !exact.newOK {
-		return highlightSides(path, rows, width, color)
+		return highlightSides(path, rows, color)
 	}
 
-	return sideTexts(path, rows, true, width, color, exact),
-		sideTexts(path, rows, false, width, color, exact)
+	return sideTexts(path, rows, true, color, exact),
+		sideTexts(path, rows, false, color, exact)
 }
 
-// sideTexts resolves one column: the whole-file line its number names, or the clipped fallback.
-func sideTexts(path domain.RelPath, rows []domain.SplitRow, old bool, width int, color bool, exact alignedSides) []string {
+// sideTexts resolves one column: the whole-file line its number names, or the wrapped fallback.
+func sideTexts(path domain.RelPath, rows []domain.SplitRow, old bool, color bool, exact alignedSides) []string {
 	file, ok := exact.old, exact.oldOK
 	if !old {
 		file, ok = exact.new, exact.newOK
@@ -127,7 +155,7 @@ func sideTexts(path domain.RelPath, rows []domain.SplitRow, old bool, width int,
 	}
 
 	for index, row := range rows {
-		texts[index] = clipSide(sideCell(row, old), width)
+		texts[index] = clipSide(sideCell(row, old))
 	}
 	if !color {
 		return texts
@@ -154,26 +182,24 @@ func exactText(lines []string, number int) string {
 	return lines[number-1]
 }
 
-// highlightSides colours each column of a hunk in its own pass; the text is clipped first, so the
-// escapes are never cut in half.
-func highlightSides(path domain.RelPath, rows []domain.SplitRow, width int, color bool) ([]string, []string) {
-	return sideTexts(path, rows, true, width, color, alignedSides{}),
-		sideTexts(path, rows, false, width, color, alignedSides{})
+// highlightSides colours each column of a hunk in its own pass; the text stays whole, so the escapes
+// are never cut in half and every line is wrapped later.
+func highlightSides(path domain.RelPath, rows []domain.SplitRow, color bool) ([]string, []string) {
+	return sideTexts(path, rows, true, color, alignedSides{}),
+		sideTexts(path, rows, false, color, alignedSides{})
 }
 
-// clipSide keeps the visible text of one side inside the cells it has.
-func clipSide(cell domain.SplitCell, width int) string {
+// clipSide keeps the whole text of one side: the width is applied when the rows are wrapped, never
+// here, so no content is lost.
+func clipSide(cell domain.SplitCell) string {
 	if !cell.Filled {
 		return ""
 	}
 	if cell.Kind == domain.NoNewline {
 		return noNewlineText
 	}
-	if width <= 0 {
-		return cell.Text
-	}
 
-	return truncate(cell.Text, width)
+	return cell.Text
 }
 
 // nonEmpty keeps the source lines of one column, in order.
@@ -229,29 +255,81 @@ func splitSideTextWidth(sideWidth, oldWidth, newWidth int) int {
 	return max(sideWidth-(number+len([]rune(numberGap))+1), 0)
 }
 
-// splitCell renders one side of an aligned row: its number, its marker and its text.
+// splitCell renders one side of an aligned row: its number, its marker and the body already resolved
+// for that row.
 func splitCell(cell domain.SplitCell, text string, numberWidth, width int, color bool) string {
 	if !cell.Filled {
 		return padLine("", width)
 	}
 
-	number := ""
-	if cell.Number > 0 {
-		number = fmt.Sprintf("%*d", numberWidth, cell.Number)
-	}
-
-	prefix := fmt.Sprintf("%s%s%s", number, numberGap, splitMarker(cell.Kind))
-	body := text
-	if cell.Kind == domain.NoNewline {
-		body = noNewlineText
-	}
+	prefix := splitPrefix(cell, numberWidth)
 	if !color {
-		return padLine(prefix+body, width)
+		return padLine(prefix+text, width)
 	}
 
 	// The padding goes inside the styled span, so the tint covers the whole cell.
 	return styles.Gutter.Render(prefix) +
-		styled(splitLineStyle(cell.Kind), padLine(body, max(width-lipgloss.Width(prefix), 0)), color)
+		styled(splitLineStyle(cell.Kind), padLine(text, max(width-lipgloss.Width(prefix), 0)), color)
+}
+
+// splitChunk renders one display row of a side: the first keeps the number and the marker, and every
+// later one continues the body under the same blank gutter, with the tint of its line.
+func splitChunk(cell domain.SplitCell, chunks []string, index, numberWidth, width int, color bool) string {
+	if index >= len(chunks) {
+		return padLine("", width)
+	}
+	if index == 0 {
+		return splitCell(cell, chunks[0], numberWidth, width, color)
+	}
+
+	prefix := splitPrefix(domain.SplitCell{}, numberWidth)
+	if !color {
+		return padLine(prefix+chunks[index], width)
+	}
+
+	return styles.Gutter.Render(prefix) +
+		styled(splitLineStyle(cell.Kind), padLine(chunks[index], max(width-lipgloss.Width(prefix), 0)), color)
+}
+
+// splitPrefix is the gutter of one side: the number, the gap and the marker, all of the same width on
+// every row of the cell.
+func splitPrefix(cell domain.SplitCell, numberWidth int) string {
+	number := ""
+	if cell.Number > 0 {
+		number = fmt.Sprintf("%*d", numberWidth, cell.Number)
+	} else {
+		number = strings.Repeat(" ", max(numberWidth, 0))
+	}
+
+	return fmt.Sprintf("%s%s%s", number, numberGap, splitMarker(cell.Kind))
+}
+
+// splitChunks breaks one cell text into the display rows it needs; the text is never lost, so the
+// continuation rows of a long line keep its tail.
+func splitChunks(text string, width int) []string {
+	if text == "" {
+		return []string{""}
+	}
+	if width <= 0 || lipgloss.Width(text) <= width {
+		return []string{text}
+	}
+
+	chunks := strings.Split(ansi.Hardwrap(text, width, true), "\n")
+	if last := len(chunks) - 1; last > 0 && chunks[last] == "" {
+		chunks = chunks[:last]
+	}
+
+	return chunks
+}
+
+// sideBody is the text one cell draws: the newline marker is short, so it replaces whatever the row
+// carries and never doubles itself across the wrapped rows.
+func sideBody(cell domain.SplitCell, text string) string {
+	if cell.Kind == domain.NoNewline {
+		return noNewlineText
+	}
+
+	return text
 }
 
 // splitMarker is the diff prefix of one side.
