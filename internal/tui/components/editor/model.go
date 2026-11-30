@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/ports"
@@ -377,9 +379,111 @@ func gutterBlank(digits int) string {
 	return styles.Gutter.Render(strings.Repeat(" ", digits) + gutterSeparator)
 }
 
-// header is one line with the path, the mode and the state flags, cut to width.
+// header is one line with the path on the left and the lexer metadata on the right.
 func (m Model) header() string {
-	return styles.TitlePlain.Render(fitHeader(strings.Join(m.headerParts(), headerSeparator), m.width))
+	left := fitHeader(strings.Join(m.headerParts(), headerSeparator), max(m.width-1, 0))
+	right := m.metaLabel()
+
+	var line string
+	if right == "" || lipgloss.Width(left)+lipgloss.Width(right)+3 > m.width {
+		line = styles.SubBar.Render(" ") + styles.TitleText.Render(left)
+	} else {
+		gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right)-2, 1)
+		line = styles.SubBar.Render(" ") + styles.TitleText.Render(left) +
+			styles.SubBar.Render(strings.Repeat(" ", gap)) +
+			styles.HintText.Render(right+" ")
+	}
+
+	return padCells(line, m.width)
+}
+
+// padCells clips or pads a styled line to exactly width cells.
+func padCells(line string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+
+	line = lipgloss.NewStyle().MaxWidth(width).Render(line)
+	if gap := width - lipgloss.Width(line); gap > 0 {
+		return line + strings.Repeat(" ", gap)
+	}
+
+	return line
+}
+
+// metaLabel names the lexer, the line count and the size of the open file.
+func (m Model) metaLabel() string {
+	if m.mode != modeFile || m.path.IsZero() || m.err != nil {
+		return ""
+	}
+
+	parts := make([]string, 0, 3)
+	if language := languageLabel(m.path.String()); language != "" {
+		parts = append(parts, language)
+	}
+	if lines := lineCount(m.content); lines > 0 {
+		parts = append(parts, fmt.Sprintf("%d líneas", lines))
+	}
+	if size := len(m.raw); size > 0 {
+		parts = append(parts, humanSize(size))
+	}
+
+	return strings.Join(parts, headerSeparator)
+}
+
+// languageLabel names the lexer of one path by its extension.
+func languageLabel(name string) string {
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+	switch ext {
+	case "go":
+		return "Go"
+	case "md", "markdown":
+		return "Markdown"
+	case "json":
+		return "JSON"
+	case "yaml", "yml":
+		return "YAML"
+	case "toml":
+		return "TOML"
+	case "sh", "bash":
+		return "Shell"
+	case "js", "mjs", "cjs":
+		return "JavaScript"
+	case "ts", "tsx":
+		return "TypeScript"
+	case "css":
+		return "CSS"
+	case "html":
+		return "HTML"
+	case "sql":
+		return "SQL"
+	case "rs":
+		return "Rust"
+	case "py":
+		return "Python"
+	case "":
+		return ""
+	default:
+		return strings.ToUpper(ext)
+	}
+}
+
+// humanSize formats a byte count with one decimal for KiB and above.
+func humanSize(size int) string {
+	if size < 1024 {
+		return fmt.Sprintf("%d B", size)
+	}
+
+	units := []string{"KiB", "MiB", "GiB"}
+	value := float64(size)
+	for _, unit := range units {
+		value /= 1024
+		if value < 1024 || unit == units[len(units)-1] {
+			return fmt.Sprintf("%.1f %s", value, unit)
+		}
+	}
+
+	return fmt.Sprintf("%d B", size)
 }
 
 // headerParts keeps the path first, then the mode, then the state flags.
@@ -409,9 +513,6 @@ func (m Model) headerParts() []string {
 	}
 	if m.external {
 		parts = append(parts, "editor externo")
-	}
-	if m.err == nil && !m.loading {
-		parts = append(parts, countLabel(lineCount(m.bodySource())))
 	}
 	if m.truncated {
 		parts = append(parts, "truncado")

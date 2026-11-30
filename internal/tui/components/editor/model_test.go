@@ -238,7 +238,7 @@ func TestPreviewLoadsFileThroughThePort(t *testing.T) {
 	}
 
 	view := visible(m.View())
-	for _, want := range []string{"main.go · archivo · 8 líneas", "1 │ package main", "8 │ }", `7 │     fmt.Println("hola")`} {
+	for _, want := range []string{"main.go · archivo", "Go · 8 líneas", "1 │ package main", "8 │ }", `7 │     fmt.Println("hola")`} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View() = %q, want %q", view, want)
 		}
@@ -258,8 +258,8 @@ func TestPreviewHeaderFitsTheWidth(t *testing.T) {
 
 	wide := open(t, "docs/guide.md", goldenWidth, goldenHeight)
 	wideHeader, _, _ := strings.Cut(visible(wide.View()), "\n")
-	if want := "docs/guide.md · archivo · 6 líneas"; wideHeader != want {
-		t.Errorf("header = %q, want %q", wideHeader, want)
+	if want := " docs/guide.md · archivo"; !strings.HasPrefix(wideHeader, want) {
+		t.Errorf("header = %q, want the prefix %q", wideHeader, want)
 	}
 }
 
@@ -451,7 +451,7 @@ func TestPreviewEmptyFileShowsEmptyState(t *testing.T) {
 	}
 
 	view := visible(m.View())
-	if !strings.Contains(view, "vacío") || !strings.Contains(view, "0 líneas") {
+	if !strings.Contains(view, "vacío") || !strings.Contains(view, "TXT") {
 		t.Errorf("View() = %q, want the empty state", view)
 	}
 }

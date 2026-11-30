@@ -1,15 +1,15 @@
-git · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
-Cambios │ Diff │ Ramas │ Stash │ Historial
-confirmar · ¿borrar la rama feature-x?
-y / enter: confirmar · n / esc: cancelar
+ GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
+  Cambios    Diff    Ramas    Stash    Historial
 
 
 
-
-
-
-
-
+                   ╭────────────────────────────────────────╮
+                   │                                        │
+                   │  CONFIRMAR                             │
+                   │  ¿borrar la rama feature-x?            │
+                   │  y / enter confirma · n / esc cancela  │
+                   │                                        │
+                   ╰────────────────────────────────────────╯
 
 
 

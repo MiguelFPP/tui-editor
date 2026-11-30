@@ -69,7 +69,7 @@ func TestSplitShowsListAndPreview(t *testing.T) {
 // TestSplitColumnsScrollIndependently checks that one offset never moves the other.
 func TestSplitColumnsScrollIndependently(t *testing.T) {
 	m := open(t, twoHunkFake(t))
-	m.SetSize(120, 8)
+	m.SetSize(120, 6)
 
 	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))

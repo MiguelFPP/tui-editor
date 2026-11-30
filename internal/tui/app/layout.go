@@ -15,10 +15,14 @@ import (
 // toastPrefix marks the statusbar toast, distinct from the panel error lines.
 const toastPrefix = "aviso: "
 
-// tabSeparator joins the top labels; the mouse hit-testing relies on its width.
-const tabSeparator = "│"
+// tabGap separates the numbered tabs; tabPad breathes inside the active block.
+const (
+	tabGap = 2
+	tabPad = 1
+)
 
-// borderSide is the chrome one panel box spends on each of its four sides.
+// borderSide is the chrome one panel box spends on each of its four sides. The
+// base panels no longer draw a frame, but overlays and tests still use it.
 const borderSide = 1
 
 // helpPadding is the horizontal padding styles.Help adds on each side.
@@ -28,51 +32,54 @@ const helpPadding = 2
 // padding on both sides. Long lines are clipped to what is left of the canvas.
 const overlayBoxChrome = 2 * (borderSide + helpPadding)
 
-// resetStyle closes the attributes a clipped panel row may leave open.
-const resetStyle = "\x1b[m"
-
 // resize recomputes the canvas and the panel rectangles; the root owns hit-testing.
 func (m *Model) resize() {
 	width, height := m.canvas()
 	body := bodyHeight(height)
 	treeW := m.treeWidthNow(width)
-	editorW := max(width-treeW, 0)
-
-	// The frames are chrome: every rectangle is the inner area of its box, one cell inside.
-	// A collapsed tree leaves no rectangle at all, so its clicks reach the editor.
-	treeInner := image.Rectangle{}
+	editorX, editorW := 0, width
 	if treeW > 0 {
-		treeInner = innerRect(0, headerRows, treeW, body)
+		editorX = treeW + borderSide
+		editorW = max(width-editorX, 0)
 	}
+
+	// A collapsed tree leaves no rectangle at all, so its clicks reach the editor.
+	treeRect := image.Rectangle{}
+	if treeW > 0 {
+		treeRect = image.Rect(0, headerRows, treeW, headerRows+body)
+	}
+
 	// The hidden tree keeps the geometry of its visible form: its cursor must not be clamped.
-	treeArea := treeInner
+	treeArea := treeRect
 	if treeW == 0 {
-		treeArea = innerRect(0, headerRows, splitWidth(width, m.treeWidth), body)
+		hiddenW := splitWidth(width, m.treeWidth)
+		treeArea = image.Rect(0, headerRows, hiddenW, headerRows+body)
 	}
-	editorInner := innerRect(treeW, headerRows, editorW, body)
-	panelInner := innerRect(0, headerRows, width, body)
+
+	editorRect := image.Rect(editorX, headerRows, editorX+editorW, headerRows+body)
+	panelInner := image.Rect(0, headerRows, width, headerRows+body)
 
 	m.tree.SetBounds(treeArea.Min.X, treeArea.Min.Y, treeArea.Dx(), treeArea.Dy())
 	if m.hasEditor {
-		m.editor.SetSize(editorInner.Dx(), editorInner.Dy())
+		m.editor.SetSize(editorRect.Dx(), editorRect.Dy())
 	}
 	m.git.SetBounds(panelInner.Min.X, panelInner.Min.Y, panelInner.Dx(), panelInner.Dy())
 	m.docker.SetBounds(panelInner.Min.X, panelInner.Min.Y, panelInner.Dx(), panelInner.Dy())
 
-	m.treeRect, m.editorRect = treeInner, editorInner
+	m.treeRect, m.editorRect = treeRect, editorRect
 	m.gitRect, m.dockerRect = panelInner, panelInner
 	m.splitterRect = m.splitterBounds(treeW, body)
 	m.collapseRect = m.collapseBounds(width)
 	m.markTabs(width)
 }
 
-// splitterBounds is the two shared border cells of the tree and the editor, or an empty rectangle.
+// splitterBounds is the one shared divider cell of the tree and the editor, or an empty rectangle.
 func (m Model) splitterBounds(treeW, body int) image.Rectangle {
 	if !m.canSplit() {
 		return image.Rectangle{}
 	}
 
-	return image.Rect(treeW-1, headerRows, treeW+1, headerRows+body)
+	return image.Rect(treeW, headerRows, treeW+borderSide, headerRows+body)
 }
 
 // collapseBounds is the right-aligned tree button of the tab row, or empty when it does not fit.
@@ -82,7 +89,8 @@ func (m Model) collapseBounds(width int) image.Rectangle {
 	}
 
 	size := lipgloss.Width(m.collapseLabel())
-	if start := width - size; start >= m.tabLabelsWidth() {
+	start := width - lipgloss.Width(m.controlsLabel())
+	if start >= m.tabLabelsWidth() {
 		return image.Rect(start, headerRows-1, start+size, headerRows)
 	}
 
@@ -98,29 +106,34 @@ func (m Model) collapseLabel() string {
 	return "[<]"
 }
 
-// tabLabelsWidth is the rendered width of the tab labels and their separators.
+// controlsLabel is the right-aligned group of the tab row.
+func (m Model) controlsLabel() string {
+	return styles.TabControl.Render(m.collapseLabel()+" árbol  ") +
+		styles.HintKey.Render(m.keys.Label(keymap.ActionHelp)) + styles.TabControl.Render("  ") +
+		styles.HintKey.Render(m.keys.Label(keymap.ActionConfig))
+}
+
+// tabTitle is the numbered label of one tab.
+func tabTitle(tab Tab) string {
+	return fmt.Sprintf("%d %s", int(tab)+1, tab.String())
+}
+
+// tabCell is the full block of one tab, padding included; the active background covers it.
+func tabCell(tab Tab) string {
+	return strings.Repeat(" ", tabPad) + tabTitle(tab) + strings.Repeat(" ", tabPad)
+}
+
+// tabLabelsWidth is the rendered width of the numbered tabs and their gaps.
 func (m Model) tabLabelsWidth() int {
 	total := 0
 	for tab := Tab(0); tab < tabCount; tab++ {
-		total += lipgloss.Width(tabLabels[tab])
 		if tab > 0 {
-			total += lipgloss.Width(tabSeparator)
+			total += tabGap
 		}
+		total += lipgloss.Width(tabCell(tab))
 	}
 
 	return total
-}
-
-// innerRect is the area left inside the frame of a box at x, y with the given outer size.
-func innerRect(x, y, width, height int) image.Rectangle {
-	x, y = x+borderSide, y+borderSide
-
-	return image.Rect(x, y, x+innerCells(width), y+innerCells(height))
-}
-
-// innerCells returns the cells left by the frame of a box, never negative.
-func innerCells(size int) int {
-	return max(size-2*borderSide, 0)
 }
 
 // markTabs stores the rectangle of every top tab, on the row between the title and the body.
@@ -129,13 +142,13 @@ func (m *Model) markTabs(width int) {
 
 	column := 0
 	for tab := Tab(0); tab < tabCount; tab++ {
-		size := lipgloss.Width(tabLabels[tab])
+		size := lipgloss.Width(tabCell(tab))
 		if column+size > width {
 			return // the labels a narrow row cannot show are not clickable
 		}
 
 		m.tabRects[tab] = image.Rect(column, headerRows-1, column+size, headerRows)
-		column += size + lipgloss.Width(tabSeparator)
+		column += size + tabGap
 	}
 }
 
@@ -165,7 +178,7 @@ func (m Model) render() string {
 	width, height := m.canvas()
 
 	lines := make([]string, 0, height)
-	lines = append(lines, styles.Title.Render(clipCells(" tui-editor ", width)))
+	lines = append(lines, m.titleLine(width))
 	lines = append(lines, m.tabsLine(width))
 	lines = append(lines, m.body(width, height)...)
 	lines = append(lines, m.statusLine(width))
@@ -173,38 +186,73 @@ func (m Model) render() string {
 	content := strings.Join(lines, "\n")
 	switch {
 	case m.help:
-		return m.helpOverlay(content, width, height)
+		content = m.helpOverlay(content, width, height)
 	case m.configOpen:
-		return m.configOverlay(content, width, height)
+		content = m.configOverlay(content, width, height)
 	}
 
-	return content
+	return m.overlayToast(content, width, height)
 }
 
-// body renders the framed panels of the active tab, always exactly bodyHeight rows high.
+// titleLine is the top bar: the project identity centered and the version on the right.
+func (m Model) titleLine(width int) string {
+	title := "tui-editor — " + m.repoLabel()
+	version := ""
+	if value := strings.TrimSpace(m.version); value != "" {
+		version = "v" + strings.TrimPrefix(value, "v")
+	}
+
+	versionW := lipgloss.Width(version)
+	available := width
+	if versionW > 0 {
+		available = max(width-versionW-2, 0)
+	}
+	if lipgloss.Width(title) > available {
+		title = clipCells(title, available)
+	}
+
+	start := max((available-lipgloss.Width(title))/2, 0)
+	line := headerPad(start) + styles.TitleText.Render(title)
+	used := start + lipgloss.Width(title)
+	if versionW == 0 {
+		return line + headerPad(max(width-used, 0))
+	}
+
+	versionStart := max(width-versionW-1, used+1)
+	line += headerPad(max(versionStart-used, 0)) + styles.VersionText.Render(version)
+	used = versionStart + versionW
+
+	return line + headerPad(max(width-used, 0))
+}
+
+// body renders the panels of the active tab, always exactly bodyHeight rows high.
 func (m Model) body(width, height int) []string {
 	rows := bodyHeight(height)
 
 	switch m.tab {
 	case GitTab:
-		return fitBox(m.box(m.git.View(), width, rows, m.focus == FocusGit), width, rows)
+		return fitBox(m.git.View(), width, rows)
 	case DockerTab:
-		return fitBox(m.box(m.docker.View(), width, rows, m.focus == FocusDocker), width, rows)
+		return fitBox(m.docker.View(), width, rows)
 	}
 
 	treeW := m.treeWidthNow(width)
-	editorW := max(width-treeW, 0)
-
-	editorLines := fitBox(m.box(m.editorBox(innerCells(editorW), innerCells(rows)), editorW, rows, m.focus == FocusEditor), editorW, rows)
 	if treeW == 0 {
-		return editorLines // a collapsed tree leaves the whole width to the editor
+		return fitBox(m.editorBox(width, rows), width, rows) // a collapsed tree leaves the whole width
 	}
 
-	treeLines := fitBox(m.box(m.tree.View(), treeW, rows, m.focus == FocusTree), treeW, rows)
+	editorW := max(width-treeW-borderSide, 0)
+	treeLines := fitBox(m.tree.View(), treeW, rows)
+	editorLines := fitBox(m.editorBox(editorW, rows), editorW, rows)
+
+	divider := styles.Divider
+	if m.focus == FocusTree || m.dragging {
+		divider = styles.DividerFocus
+	}
 
 	out := make([]string, 0, rows)
 	for i := range treeLines {
-		out = append(out, treeLines[i]+editorLines[i])
+		out = append(out, treeLines[i]+divider.Render("│")+editorLines[i])
 	}
 
 	if m.dragging {
@@ -212,27 +260,6 @@ func (m Model) body(width, height int) []string {
 	}
 
 	return out
-}
-
-// box draws content inside a framed box of exactly width x height cells; focused picks the token.
-func (m Model) box(content string, width, height int, focused bool) string {
-	innerWidth, innerHeight := innerCells(width), innerCells(height)
-	if innerWidth < 1 || innerHeight < 1 {
-		// No room for a frame: the bare content keeps the layout tiling exactly.
-		return strings.Join(fitBox(content, width, height), "\n")
-	}
-
-	lines := fitBox(content, innerWidth, innerHeight)
-	for i, line := range lines {
-		lines[i] = line + resetStyle // an attribute left open must not reach the frame
-	}
-
-	style := styles.Border
-	if focused {
-		style = styles.BorderFocused
-	}
-
-	return style.Render(strings.Join(lines, "\n"))
 }
 
 // editorBox renders the preview, or the placeholder before a file is chosen.
@@ -245,23 +272,26 @@ func (m Model) editorBox(width, height int) string {
 		styles.Placeholder.Render("selecciona un archivo"))
 }
 
-// tabsLine renders the top labels plus, in the Files tab, the tree button on the right.
+// tabsLine renders the numbered tabs on the left and the global controls on the right.
 func (m Model) tabsLine(width int) string {
-	row := m.tabLabelsLine()
-	if rect := m.collapseBounds(width); rect.Dx() > 0 {
-		row = padLine(row, rect.Min.X) + styles.Tab.Render(m.collapseLabel())
+	left := m.tabLabelsLine()
+	right := m.controlsLabel()
+
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		return padLine(left, width)
 	}
 
-	return padLine(row, width)
+	return left + headerPad(gap) + right
 }
 
-// tabLabelsLine renders the labels of every tab with their separators.
+// tabLabelsLine renders the numbered tabs with their gaps.
 func (m Model) tabLabelsLine() string {
 	parts := make([]string, 0, tabCount*2-1)
 
 	for tab := Tab(0); tab < tabCount; tab++ {
 		if tab > 0 {
-			parts = append(parts, styles.TabSeparator.Render(tabSeparator))
+			parts = append(parts, headerPad(tabGap))
 		}
 
 		style := styles.Tab
@@ -269,45 +299,106 @@ func (m Model) tabLabelsLine() string {
 			style = styles.TabActive
 		}
 
-		parts = append(parts, style.Render(tabLabels[tab]))
+		parts = append(parts, style.Render(tabCell(tab)))
 	}
 
 	return strings.Join(parts, "")
 }
 
-// statusLine shows the repo, the tab, the focus, the hints, the spinner and the toast.
+// statusLine shows the active module, its counters and the contextual shortcuts.
 func (m Model) statusLine(width int) string {
-	parts := []string{
-		"repo: " + m.repoLabel(),
-		"tab: " + m.tab.String(),
-		"foco: " + m.focusLabel(),
-		m.tabsHint(),
-		m.keys.Label(keymap.ActionFocusNext) + " foco",
-		m.keys.Label(keymap.ActionHelp) + " ayuda",
-		m.keys.Label(keymap.ActionQuit) + " salir",
-	}
-
-	text := strings.Join(parts, " · ")
-	if m.toast != "" {
-		text = m.toast + " · " + text
-	}
+	left := styles.StatusModule.Render(" "+m.tab.String()) +
+		styles.StatusText.Render(" · "+m.statusSummary())
 	if m.loading() {
-		text = m.spinner.View() + " " + text
+		left = m.spinner.View() + " " + left
 	}
 
-	return styles.Status.Render(clipCells(text, width))
+	right := m.statusHints()
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right) - 1
+	if gap < 0 {
+		right = ""
+		gap = width - lipgloss.Width(left) - 1
+	}
+
+	line := left
+	if gap > 0 {
+		line += styles.StatusBar.Render(strings.Repeat(" ", gap))
+	}
+	line += right + styles.StatusBar.Render(" ")
+
+	return padLine(line, width)
 }
 
-// tabsHint names the keys that switch the top tabs, in tab order.
-func (m Model) tabsHint() string {
-	actions := [...]keymap.Action{keymap.ActionTabFiles, keymap.ActionTabGit, keymap.ActionTabDocker}
+// statusSummary is the muted counter group of the active tab.
+func (m Model) statusSummary() string {
+	switch m.tab {
+	case GitTab:
+		return m.git.Summary() + " · foco: " + m.focusLabel()
+	case DockerTab:
+		return m.docker.Summary() + " · foco: " + m.focusLabel()
+	default:
+		return m.tree.Summary() + " · foco: " + m.focusLabel()
+	}
+}
 
-	labels := make([]string, 0, len(actions))
-	for _, action := range actions {
-		labels = append(labels, m.keys.Label(action))
+// statusHints lists the shortcuts that matter in the active tab.
+func (m Model) statusHints() string {
+	var actions []struct {
+		action keymap.Action
+		label  string
 	}
 
-	return strings.Join(labels, "/") + " tabs"
+	switch m.tab {
+	case GitTab:
+		actions = []struct {
+			action keymap.Action
+			label  string
+		}{
+			{keymap.ActionGitStage, "preparar"},
+			{keymap.ActionGitCommit, "commit"},
+			{keymap.ActionGitFetch, "fetch"},
+			{keymap.ActionGitPull, "pull"},
+			{keymap.ActionGitPush, "push"},
+		}
+	case DockerTab:
+		actions = []struct {
+			action keymap.Action
+			label  string
+		}{
+			{keymap.ActionDockerLogs, "logs"},
+			{keymap.ActionDockerStats, "stats"},
+			{keymap.ActionDockerStart, "start"},
+			{keymap.ActionDockerStop, "stop"},
+			{keymap.ActionDockerRestart, "restart"},
+		}
+	default:
+		actions = []struct {
+			action keymap.Action
+			label  string
+		}{
+			{keymap.ActionTreeActivate, "abrir"},
+			{keymap.ActionEditorEdit, "editar"},
+			{keymap.ActionEditorExternal, "externo"},
+			{keymap.ActionQuit, "salir"},
+		}
+	}
+
+	parts := make([]string, 0, len(actions))
+	for _, entry := range actions {
+		parts = append(parts, styles.HintKey.Render(m.keys.Label(entry.action))+
+			styles.StatusText.Render(" "+entry.label))
+	}
+
+	return strings.Join(parts, styles.StatusText.Render(" · "))
+}
+
+// headerPad paints n cells of the header background.
+func headerPad(cells int) string {
+	if cells <= 0 {
+		return ""
+	}
+
+	return styles.TabBar.Render(strings.Repeat(" ", cells))
 }
 
 // helpOverlay centers the help box over the layout without changing its size.
@@ -379,6 +470,36 @@ func (m Model) overrideActions() []string {
 	return actions
 }
 
+// overlayToast floats the status toast over the bottom-right corner.
+func (m Model) overlayToast(base string, width, height int) string {
+	if m.toast == "" {
+		return base
+	}
+
+	message := strings.TrimPrefix(m.toast, toastPrefix)
+	text := styles.ToastIcon.Render("✓ ") + styles.ToastText.Render(message)
+	box := styles.Toast.Render(text)
+	boxLines := strings.Split(box, "\n")
+	if len(boxLines) == 0 {
+		return base
+	}
+
+	lines := strings.Split(base, "\n")
+	x := max(width-lipgloss.Width(box)-1, 0)
+	y := max(height-len(boxLines)-2, 0)
+
+	for i, boxLine := range boxLines {
+		row := y + i
+		if row < 0 || row >= len(lines) {
+			continue
+		}
+
+		lines[row] = padLine(lines[row], x) + boxLine
+	}
+
+	return strings.Join(lines, "\n")
+}
+
 // overlayBox centers an already rendered box over base without resizing base.
 func overlayBox(base, box string, width, height int) string {
 	boxLines := strings.Split(box, "\n")
@@ -399,26 +520,25 @@ func overlayBox(base, box string, width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-// splitterGlyph is the colour of the shared border: the accent marks the handle while dragging.
+// splitterGlyph is the colour of the shared divider: the accent marks the handle while dragging.
 func (m Model) splitterGlyph() lipgloss.Style {
 	if m.dragging {
-		return lipgloss.NewStyle().Foreground(lipgloss.Color(styles.CurrentTheme().Accent))
+		return styles.DividerFocus
 	}
 
-	return lipgloss.NewStyle().Foreground(lipgloss.Color(styles.CurrentTheme().Border))
+	return styles.Divider
 }
 
-// paintSplitter redraws the two cells of the shared border with the handle token.
+// paintSplitter redraws the shared divider cell with the handle token.
 func (m Model) paintSplitter(rows []string, treeW int) []string {
 	if !m.canSplit() {
 		return rows
 	}
 
-	handle := m.splitterGlyph().Render("││")
+	handle := m.splitterGlyph().Render("│")
 
-	// The top and the bottom rows keep the corners of the two boxes.
-	for i := 1; i < len(rows)-1; i++ {
-		rows[i] = clipCells(rows[i], treeW-1) + handle + tailCells(rows[i], treeW+1)
+	for i := range rows {
+		rows[i] = clipCells(rows[i], treeW) + handle + tailCells(rows[i], treeW+borderSide)
 	}
 
 	return rows

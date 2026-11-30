@@ -141,8 +141,8 @@ func TestDragRespectsBothMinimums(t *testing.T) {
 	}
 
 	m.dragging = false
-	if got := m.listW + m.previewW; got != m.width {
-		t.Errorf("listW+previewW = %d, want %d", got, m.width)
+	if got := m.listW + m.previewW; got != m.width-1 {
+		t.Errorf("listW+previewW = %d, want %d", got, m.width-1)
 	}
 	_ = y
 }
@@ -186,8 +186,8 @@ func TestPersistedListWidthWins(t *testing.T) {
 	if m.listW != 50 {
 		t.Errorf("listW = %d, want the persisted 50", m.listW)
 	}
-	if m.previewW != 70 {
-		t.Errorf("previewW = %d, want 70", m.previewW)
+	if m.previewW != 69 {
+		t.Errorf("previewW = %d, want 69", m.previewW)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/ports"
@@ -592,13 +593,13 @@ func (m *Model) sync() {
 	m.clamp(m.section)
 }
 
-// previewWidth is the cells the diff preview has, its frame excluded.
+// previewWidth is the cells the diff preview has.
 func (m Model) previewWidth() int {
 	if !m.split {
 		return m.width
 	}
 
-	return innerCells(m.previewW)
+	return m.previewW
 }
 
 // splitDiffWanted reports whether the preview is wide enough for the aligned diff. It only applies
@@ -804,10 +805,10 @@ func (m Model) splitWidths(panelW int) (int, int) {
 		reserve = panelW * listPercent / 100
 	}
 
-	high := max(panelW-minGitPreview, minGitList)
+	high := max(panelW-minGitPreview-1, minGitList)
 	list := min(max(reserve, minGitList), high)
 
-	return list, max(panelW-list, 0)
+	return list, max(panelW-list-1, 0)
 }
 
 // markColumns stores the inner rectangle of each column and of the border between them.
@@ -829,18 +830,16 @@ func (m *Model) markColumns() {
 		return
 	}
 
-	// The shared border of both frames is the drag handle; its cells are not clickable rows.
+	// The shared divider is the drag handle; its cell is not a clickable row.
 	edge := m.bounds.Min.X + m.listW
-	m.splitterRect = image.Rect(edge-frameSide, top, edge+frameSide, top+height)
+	m.splitterRect = image.Rect(edge, top, edge+1, top+height)
 
-	// The frames are chrome: the clickable area of each column starts one cell inside, and the
-	// left column skips its fixed header row.
-	listTop := top + frameSide + listHeaderRows
-	listHeight := max(innerCells(height)-listHeaderRows, 0)
-	m.listRect = image.Rect(m.bounds.Min.X+frameSide, listTop, edge-frameSide, listTop+listHeight)
+	// The left column skips its fixed header row; the right column starts at the top.
+	listTop := top + listHeaderRows
+	listHeight := max(height-listHeaderRows, 0)
+	m.listRect = image.Rect(m.bounds.Min.X, listTop, edge, listTop+listHeight)
 
-	previewHeight := max(innerCells(height), 0)
-	m.previewRect = image.Rect(edge+frameSide, top+frameSide, edge+m.previewW-frameSide, top+frameSide+previewHeight)
+	m.previewRect = image.Rect(edge+1, top, m.bounds.Min.X+m.width, top+height)
 }
 
 // ListBounds returns the clickable area of the left column, frames excluded.
@@ -903,7 +902,7 @@ func (m *Model) resizeList(delta int) bool {
 
 // clampListWidth keeps both columns above their minimums.
 func (m Model) clampListWidth(width int) int {
-	high := max(m.width-minGitPreview, minGitList)
+	high := max(m.width-minGitPreview-1, minGitList)
 
 	return min(max(width, minGitList), high)
 }
@@ -914,16 +913,16 @@ func (m Model) listViewportHeight() int {
 		return m.bodyHeight()
 	}
 
-	return max(innerCells(m.bodyHeight())-listHeaderRows, 0)
+	return max(m.bodyHeight()-listHeaderRows, 0)
 }
 
-// previewViewportHeight is the rows the right column can show inside its frame.
+// previewViewportHeight is the rows the right column can show.
 func (m Model) previewViewportHeight() int {
 	if !m.split {
 		return m.bodyHeight()
 	}
 
-	return max(innerCells(m.bodyHeight()), 0)
+	return m.bodyHeight()
 }
 
 // diffSpans locates every hunk inside the rows of the diff section, its title line included.
@@ -1170,16 +1169,18 @@ func (m *Model) markTabs() {
 	}
 
 	row := m.bounds.Min.Y + 1
-	column := m.bounds.Min.X
+	// tabs() paints one leading cell of padding before the first label.
+	column := m.bounds.Min.X + 1
 
 	for section := Section(0); section < sectionCount; section++ {
-		label := section.String()
-		if column-m.bounds.Min.X+len([]rune(label)) > m.width {
+		cell := strings.Repeat(" ", tabPad) + section.String() + strings.Repeat(" ", tabPad)
+		width := len([]rune(cell))
+		if column-m.bounds.Min.X+width > m.width {
 			return // the cut labels of a narrow panel are not clickable
 		}
 
-		m.tabRects[section] = image.Rect(column, row, column+len([]rune(label)), row+1)
-		column += len([]rune(label)) + len([]rune(tabSeparator))
+		m.tabRects[section] = image.Rect(column, row, column+width, row+1)
+		column += width + tabGap
 	}
 }
 
@@ -1489,6 +1490,19 @@ func display(path domain.RelPath) string {
 func truncate(text string, width int) string {
 	if width <= 0 {
 		return text
+	}
+
+	// Styled rows must be cut on visible cells: a rune cut can split an ANSI escape and
+	// leave a malformed sequence that breaks the row width.
+	if strings.ContainsRune(text, 0x1b) {
+		if lipgloss.Width(text) <= width {
+			return text
+		}
+		if width == 1 {
+			return "…"
+		}
+
+		return clipCells(text, width-1) + "…"
 	}
 
 	runes := []rune(text)

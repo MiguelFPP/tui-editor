@@ -209,7 +209,7 @@ func TestEditEntersTheDraftAndCapturesInput(t *testing.T) {
 	}
 
 	view := visible(m.View())
-	if !strings.Contains(view, "draft.txt · archivo · editando · ln 1, col 1 · 3 líneas") {
+	if !strings.Contains(view, "draft.txt · archivo · editando · ln 1, col 1") || !strings.Contains(view, "3 líneas") {
 		t.Errorf("View() = %q, want the editing header with the caret and the line count", view)
 	}
 	if !strings.Contains(view, "uno") {

@@ -126,7 +126,7 @@ func TestClickOutsideBothColumnsChangesNothing(t *testing.T) {
 // TestWheelScrollsTheColumnUnderThePointer keeps both offsets independent.
 func TestWheelScrollsTheColumnUnderThePointer(t *testing.T) {
 	m := open(t, twoHunkFake(t))
-	m.SetSize(120, 8)
+	m.SetSize(120, 6)
 	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))
 	m = goTo(t, m, Diff)
@@ -188,7 +188,7 @@ func TestSingleModeWheelKeepsTheSectionOffset(t *testing.T) {
 // TestKeyboardKeepsTheListColumnVisible follows the cursor past the viewport.
 func TestKeyboardKeepsTheListColumnVisible(t *testing.T) {
 	m := open(t, gitFake(t))
-	m.SetSize(120, 8)
+	m.SetSize(120, 6)
 	m.setStatusForTest(files(12))
 
 	if !m.split {

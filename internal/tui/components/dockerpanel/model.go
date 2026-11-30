@@ -361,19 +361,28 @@ func (m Model) unavailable() bool {
 		errors.Is(m.Err(), errNoService)
 }
 
-// titleText is the header: identity, scope, state and stats of the selection.
+// Summary is the one-line counter the root status bar shows.
+func (m Model) Summary() string {
+	healthy := 0
+	for _, container := range m.containers {
+		if container.Health == domain.HealthHealthy {
+			healthy++
+		}
+	}
+
+	return countLabel(len(m.containers)) + " · " + strconv.Itoa(healthy) + " healthy"
+}
+
+// titleText is the contextual header: the active scope and how many containers it has.
 func (m Model) titleText() string {
-	parts := []string{"docker", m.scopeLabel()}
+	scope := "CONTENEDORES DEL PROYECTO"
+	if m.showAll {
+		scope = "CONTENEDORES DEL DAEMON"
+	}
+
+	parts := []string{scope, countLabel(len(m.containers))}
 	if state := m.stateLabel(); state != "" {
 		parts = append(parts, state)
-	}
-	parts = append(parts, countLabel(len(m.containers)))
-
-	if container, ok := m.selected(); ok {
-		parts = append(parts, containerLabel(container))
-		if stats := m.statsLabel(); stats != "" {
-			parts = append(parts, stats)
-		}
 	}
 
 	return strings.Join(parts, columnSeparator)
@@ -445,11 +454,11 @@ func containerRow(container domain.ContainerSummary) string {
 // columnHeader names the columns of the container table.
 func columnHeader() string {
 	return strings.Join([]string{
-		padRight("nombre", nameColumn),
-		padRight("imagen", imageColumn),
-		padRight("estado", stateColumn),
-		padRight("health", healthColumn),
-		"puertos",
+		padRight("NOMBRE", nameColumn),
+		padRight("IMAGEN", imageColumn),
+		padRight("ESTADO", stateColumn),
+		padRight("HEALTH", healthColumn),
+		"PUERTOS",
 	}, columnGap)
 }
 

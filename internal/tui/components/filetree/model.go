@@ -6,11 +6,13 @@ import (
 	"errors"
 	"image"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/ports"
@@ -126,18 +128,16 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the header (filter or error) plus the visible rows.
+// View renders the section header, the filter row and the visible rows.
 func (m Model) View() string {
 	items := m.displayed()
 
-	lines := make([]string, 0, m.rows()+1)
-	if line, ok := m.headerLine(); ok {
-		lines = append(lines, line)
-	}
+	lines := make([]string, 0, m.rows()+2)
+	lines = append(lines, m.sectionHeader(), m.filterLine())
 
 	if len(items) == 0 {
 		if line, ok := m.emptyLine(); ok {
-			lines = append(lines, line)
+			lines = append(lines, padCells(line, m.size.X))
 		}
 
 		return strings.Join(lines, "\n")
@@ -179,6 +179,11 @@ func (m Model) Selected() (domain.FileNode, bool) {
 // Filter returns the active filter, empty when none.
 func (m Model) Filter() string {
 	return m.filter
+}
+
+// Summary is the one-line counter the root status bar shows.
+func (m Model) Summary() string {
+	return strconv.Itoa(len(m.displayed())) + " entradas"
 }
 
 // Loading reports whether a listing is still pending.
@@ -531,24 +536,39 @@ func (m Model) rows() int {
 }
 
 func (m Model) headerRows() int {
-	if m.err != nil || m.filtering || m.filter != "" {
-		return 1
-	}
-
-	return 0
+	return 2
 }
 
-func (m Model) headerLine() (string, bool) {
+// sectionHeader names the panel and counts the visible nodes.
+func (m Model) sectionHeader() string {
+	label := "EXPLORADOR"
+	right := strconv.Itoa(len(m.displayed()))
+
+	gap := max(m.size.X-lipgloss.Width(label)-lipgloss.Width(right)-2, 0)
+
+	return styles.SubBar.Render(" ") + styles.SectionTitle.Render(label) +
+		styles.SubBar.Render(strings.Repeat(" ", gap)) +
+		styles.SectionTitle.Render(right+" ")
+}
+
+// filterLine is always present: the placeholder teaches the key that starts a filter.
+func (m Model) filterLine() string {
+	var text string
 	switch {
 	case m.err != nil:
-		return styles.Fail.Render("error: " + m.err.Error()), true
+		text = styles.Fail.Render("error: " + m.err.Error())
 	case m.filtering:
-		return styles.Meta.Render(m.keys.Label(keymap.ActionTreeFilter) + m.filter + "▏"), true
+		text = styles.HintKey.Render(m.keys.Label(keymap.ActionTreeFilter)) + " " +
+			m.filter + styles.HintKey.Render("▏")
 	case m.filter != "":
-		return styles.Meta.Render("filtro: " + m.keys.Label(keymap.ActionTreeFilter) + m.filter), true
+		text = styles.HintKey.Render(m.keys.Label(keymap.ActionTreeFilter)) + " " +
+			styles.Meta.Render(m.filter)
 	default:
-		return "", false
+		text = styles.HintKey.Render(m.keys.Label(keymap.ActionTreeFilter)) + " " +
+			styles.Placeholder.Render("filtrar por nombre")
 	}
+
+	return padCells(text, m.size.X)
 }
 
 func (m Model) emptyLine() (string, bool) {
@@ -569,16 +589,22 @@ func (m Model) loadingNow() bool {
 }
 
 func (m Model) row(item Item, active bool) string {
-	text := m.rowText(item)
+	width := max(m.size.X, 1)
 
-	switch {
-	case active:
-		return styles.Cursor.Render(text)
-	case item.Node.Kind == domain.Dir:
-		return styles.Dir.Render(text)
-	default:
-		return text
+	if active {
+		text := padCells(" "+m.rowText(item), max(width-1, 0))
+
+		return styles.SelectionMarker.Render("▏") + styles.Selection.Render(text)
 	}
+
+	if item.Node.Kind == domain.Dir {
+		return styles.Dir.Render(padCells(m.rowText(item), width))
+	}
+
+	indent := strings.Repeat("  ", item.Depth)
+	dot := styles.Dot(item.Node.Name).Render("▪")
+
+	return padCells(indent+dot+" "+item.Node.Name, width)
 }
 
 func (m Model) rowText(item Item) string {
@@ -596,10 +622,27 @@ func (m Model) rowText(item Item) string {
 			prefix += "▸ "
 		}
 	} else {
-		prefix += "  "
+		prefix += "▪ "
 	}
 
 	return truncate(prefix+label, m.size.X)
+}
+
+// padCells clips or pads a styled row to exactly width cells.
+func padCells(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+
+	if lipgloss.Width(text) > width {
+		return truncate(text, width)
+	}
+
+	if gap := width - lipgloss.Width(text); gap > 0 {
+		return text + strings.Repeat(" ", gap)
+	}
+
+	return text
 }
 
 func (m Model) clock() time.Time {

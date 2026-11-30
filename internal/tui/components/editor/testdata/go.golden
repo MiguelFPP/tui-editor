@@ -1,4 +1,4 @@
-main.go · archivo · 8 líneas
+ main.go · archivo         Go · 8 líneas · 94 B
 1 │ package main
 2 │
 3 │ import "fmt"

@@ -108,7 +108,7 @@ func TestDragMotionResizesTheTree(t *testing.T) {
 		t.Errorf("command = %v, want nil from a motion", cmd)
 	}
 
-	if got, want := model.treeWidthNow(dragWidth), target+1; got != want {
+	if got, want := model.treeWidthNow(dragWidth), target; got != want {
 		t.Errorf("treeWidthNow(%d) = %d, want %d", dragWidth, got, want)
 	}
 	if !model.dragDirty {
@@ -120,11 +120,11 @@ func TestDragMotionResizesTheTree(t *testing.T) {
 	if got, want := model.splitterRect.Min.X, target; got != want {
 		t.Errorf("splitterRect.Min.X = %d, want the handle under the cursor at %d", got, want)
 	}
-	if got, want := outerRect(model.treeRect).Dx(), target+1; got != want {
-		t.Errorf("tree frame = %d cells wide, want %d", got, want)
+	if got, want := outerRect(model.treeRect).Dx(), target; got != want {
+		t.Errorf("tree width = %d cells, want %d", got, want)
 	}
 	if got, want := outerRect(model.editorRect).Dx(), dragWidth-target-1; got != want {
-		t.Errorf("editor frame = %d cells wide, want %d", got, want)
+		t.Errorf("editor width = %d cells, want %d", got, want)
 	}
 }
 
@@ -137,8 +137,8 @@ func TestDragMotionIsClampedAtBothEnds(t *testing.T) {
 		{name: "at the left edge", x: 0, want: minTree},
 		{name: "far left of the canvas", x: -50, want: minTree},
 		{name: "just below the minimum", x: minTree - 2, want: minTree},
-		{name: "at the editor minimum", x: dragWidth - minEditorBox, want: dragWidth - minEditorBox},
-		{name: "far right of the canvas", x: 10_000, want: dragWidth - minEditorBox},
+		{name: "at the editor minimum", x: dragWidth - minEditorBox, want: dragWidth - minEditorBox - 1},
+		{name: "far right of the canvas", x: 10_000, want: dragWidth - minEditorBox - 1},
 	}
 
 	for _, tc := range cases {
@@ -152,8 +152,8 @@ func TestDragMotionIsClampedAtBothEnds(t *testing.T) {
 			if !model.dragDirty {
 				t.Error("dragDirty = false, want a moved border")
 			}
-			if got := outerRect(model.editorRect).Dx(); got != dragWidth-tc.want {
-				t.Errorf("editor frame = %d cells wide, want %d", got, dragWidth-tc.want)
+			if got := outerRect(model.editorRect).Dx(); got != dragWidth-tc.want-1 {
+				t.Errorf("editor width = %d cells, want %d", got, dragWidth-tc.want-1)
 			}
 		})
 	}
@@ -193,8 +193,8 @@ func TestDragReleaseSavesTheLayoutOnce(t *testing.T) {
 	if len(*calls) != 1 {
 		t.Fatalf("SaveLayout calls = %d, want exactly 1", len(*calls))
 	}
-	if got := (*calls)[0]; got.width != target+1 || got.collapsed {
-		t.Errorf("call = %+v, want {width:%d collapsed:false}", got, target+1)
+	if got := (*calls)[0]; got.width != target || got.collapsed {
+		t.Errorf("call = %+v, want {width:%d collapsed:false}", got, target)
 	}
 
 	// The drag is over: a second release saves nothing.
@@ -303,7 +303,7 @@ func TestClickAfterADragStillReachesThePanel(t *testing.T) {
 	m = startDrag(t, m)
 	m, _ = pressMsg(t, m, motion(m.splitterRect.Min.X+20, splitterRow))
 
-	model, cmd := pressMsg(t, m, click(m.treeRect.Min.X, m.treeRect.Min.Y+1))
+	model, cmd := pressMsg(t, m, click(m.treeRect.Min.X, m.treeRect.Min.Y+3))
 	if cmd != nil {
 		t.Errorf("command = %v, want nil from the row click", cmd)
 	}
@@ -330,7 +330,7 @@ func TestDragReleaseWithoutASaverIsSafe(t *testing.T) {
 	if model.dragging || model.dragDirty {
 		t.Errorf("dragging/dirty = %v/%v, want both cleared", model.dragging, model.dragDirty)
 	}
-	if got, want := model.treeWidthNow(dragWidth), 60; got != want {
+	if got, want := model.treeWidthNow(dragWidth), 59; got != want {
 		t.Errorf("treeWidthNow(%d) = %d, want the dragged %d kept", dragWidth, got, want)
 	}
 }
@@ -433,7 +433,7 @@ func TestDragOnANarrowCanvasKeepsTheLayout(t *testing.T) {
 			}
 		}
 	}
-	if got := outerRect(model.editorRect).Dx(); got != minWidth-model.treeWidthNow(minWidth) {
-		t.Errorf("editor frame = %d cells wide, want %d", got, minWidth-model.treeWidthNow(minWidth))
+	if got := outerRect(model.editorRect).Dx(); got != minWidth-model.treeWidthNow(minWidth)-1 {
+		t.Errorf("editor width = %d cells, want %d", got, minWidth-model.treeWidthNow(minWidth)-1)
 	}
 }

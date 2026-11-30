@@ -82,9 +82,9 @@ func TestSplitWidthsClampsBothEnds(t *testing.T) {
 		panelW       int
 		list, review int
 	}{
-		{panelW: 100, list: 40, review: 60},
-		{panelW: 120, list: 48, review: 72},
-		{panelW: 200, list: 80, review: 120},
+		{panelW: 100, list: 40, review: 59},
+		{panelW: 120, list: 48, review: 71},
+		{panelW: 200, list: 80, review: 119},
 	}
 
 	for _, tc := range cases {
@@ -95,8 +95,8 @@ func TestSplitWidthsClampsBothEnds(t *testing.T) {
 			t.Errorf("width %d: listW, previewW = %d, %d, want %d, %d",
 				tc.panelW, m.listW, m.previewW, tc.list, tc.review)
 		}
-		if total := m.listW + m.previewW; total != tc.panelW {
-			t.Errorf("width %d: listW+previewW = %d, want %d", tc.panelW, total, tc.panelW)
+		if total := m.listW + m.previewW; total != tc.panelW-1 {
+			t.Errorf("width %d: listW+previewW = %d, want %d", tc.panelW, total, tc.panelW-1)
 		}
 	}
 }
@@ -130,32 +130,32 @@ func TestColumnRectsTileTheBody(t *testing.T) {
 		t.Fatalf("listRect %v overlaps previewRect %v", m.listRect, m.previewRect)
 	}
 
-	// Both frames are chrome: each inner rect keeps one cell of border per side.
+	// The base panels have no frame: the divider is the only chrome between them.
 	bodyTop := m.bounds.Min.Y + headerRows
-	if got, want := m.listRect.Min.X, m.bounds.Min.X+frameSide; got != want {
+	if got, want := m.listRect.Min.X, m.bounds.Min.X; got != want {
 		t.Errorf("listRect.Min.X = %d, want %d", got, want)
 	}
-	if got, want := m.listRect.Max.X, m.bounds.Min.X+m.listW-frameSide; got != want {
+	if got, want := m.listRect.Max.X, m.bounds.Min.X+m.listW; got != want {
 		t.Errorf("listRect.Max.X = %d, want %d", got, want)
 	}
-	if got, want := m.previewRect.Min.X, m.bounds.Min.X+m.listW+frameSide; got != want {
+	if got, want := m.previewRect.Min.X, m.bounds.Min.X+m.listW+1; got != want {
 		t.Errorf("previewRect.Min.X = %d, want %d", got, want)
 	}
-	if got, want := m.previewRect.Max.X, m.bounds.Min.X+m.width-frameSide; got != want {
+	if got, want := m.previewRect.Max.X, m.bounds.Min.X+m.width; got != want {
 		t.Errorf("previewRect.Max.X = %d, want %d", got, want)
 	}
 
 	// The left column also skips its own header row.
-	if got, want := m.listRect.Min.Y, bodyTop+frameSide+listHeaderRows; got != want {
+	if got, want := m.listRect.Min.Y, bodyTop+listHeaderRows; got != want {
 		t.Errorf("listRect.Min.Y = %d, want %d", got, want)
 	}
-	if got, want := m.listRect.Dy(), max(innerCells(m.bodyHeight())-listHeaderRows, 0); got != want {
+	if got, want := m.listRect.Dy(), max(m.bodyHeight()-listHeaderRows, 0); got != want {
 		t.Errorf("listRect height = %d, want %d", got, want)
 	}
-	if got, want := m.previewRect.Dy(), innerCells(m.bodyHeight()); got != want {
+	if got, want := m.previewRect.Dy(), m.bodyHeight(); got != want {
 		t.Errorf("previewRect height = %d, want %d", got, want)
 	}
-	if got := m.previewRect.Max.Y; got > m.bounds.Min.Y+m.height-frameSide {
+	if got := m.previewRect.Max.Y; got > m.bounds.Min.Y+m.height {
 		t.Errorf("previewRect.Max.Y = %d, want it inside the panel", got)
 	}
 }

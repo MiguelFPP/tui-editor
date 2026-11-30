@@ -29,6 +29,7 @@ const (
 func checkGolden(t *testing.T, name, got string) {
 	t.Helper()
 
+	got = trimTrailingCells(got)
 	path := filepath.Join("testdata", name)
 	if *updateGold {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
@@ -49,6 +50,16 @@ func checkGolden(t *testing.T, name, got string) {
 	if want := strings.TrimSuffix(string(data), "\n"); got != want {
 		t.Errorf("%s:\n got %q\nwant %q", name, got, want)
 	}
+}
+
+// trimTrailingCells keeps the golden files free of padding whitespace.
+func trimTrailingCells(view string) string {
+	lines := strings.Split(view, "\n")
+	for index, line := range lines {
+		lines[index] = strings.TrimRight(line, " ")
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func TestGoldenCommitModal(t *testing.T) {

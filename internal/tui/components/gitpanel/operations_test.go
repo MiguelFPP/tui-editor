@@ -111,7 +111,7 @@ func TestBranchKeysCheckoutCreateAndDelete(t *testing.T) {
 	if !m.CapturesInput() {
 		t.Fatal("CapturesInput() = false after n")
 	}
-	if view := plain(m.View()); !strings.Contains(view, "rama nueva") {
+	if view := plain(m.View()); !strings.Contains(view, "RAMA NUEVA") {
 		t.Errorf("View() = %q, want the branch prompt", view)
 	}
 
@@ -319,7 +319,7 @@ func TestStashPushPromptFromTheChangesSection(t *testing.T) {
 	if !m.CapturesInput() {
 		t.Fatal("CapturesInput() = false after z")
 	}
-	if view := plain(m.View()); !strings.Contains(view, "stash · mensaje (opcional)") {
+	if view := plain(m.View()); !strings.Contains(view, "STASH · MENSAJE (OPCIONAL)") {
 		t.Errorf("View() = %q, want the stash prompt", view)
 	}
 

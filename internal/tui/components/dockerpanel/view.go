@@ -3,6 +3,9 @@ package dockerpanel
 import (
 	"strings"
 
+	"charm.land/lipgloss/v2"
+
+	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/tui/keymap"
 	"github.com/MiguelFPP/tui-editor/internal/tui/styles"
 )
@@ -14,7 +17,7 @@ func (m Model) View() string {
 	}
 
 	lines := make([]string, 0, m.height)
-	lines = append(lines, styles.TitlePlain.Render(truncate(m.titleText(), m.width)))
+	lines = append(lines, m.headerLine())
 	lines = append(lines, styles.Header.Render(truncate(columnHeader(), m.width)))
 
 	switch {
@@ -67,39 +70,62 @@ func (m Model) bodyRows() []string {
 
 	window := make([]string, 0, height)
 	for i := start; i < end; i++ {
-		line := truncate(m.rows[i], m.width)
-		if i == m.cursor {
-			line = styles.CursorPlain.Render(line)
-		}
-
+		line := m.rowView(i, i == m.cursor)
 		window = append(window, line)
 	}
 
 	return pad(window, height)
 }
 
-// footerText lists the keys of the panel and the notice of the last action.
+// rowView renders one container row with semantic colours and a full-width selection.
+func (m Model) rowView(index int, selected bool) string {
+	container := m.containers[index]
+	plain := truncate(containerRow(container), m.width)
+
+	if selected {
+		body := padCells(" "+plain, max(m.width-1, 0))
+
+		return styles.SelectionMarker.Render("▏") + styles.Selection.Render(body)
+	}
+
+	return styledContainerRow(container, m.width)
+}
+
+// headerLine is the contextual bar above the table.
+func (m Model) headerLine() string {
+	left := " " + styles.SectionTitle.Render(m.titleText())
+	right := styles.HintText.Render(m.scopeHint() + " ")
+
+	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 0)
+	if gap == 0 {
+		return truncate(left, m.width)
+	}
+
+	return left + styles.SubBar.Render(strings.Repeat(" ", gap)) + right
+}
+
+// footerText is the technical metadata line above the status bar.
 func (m Model) footerText() string {
-	parts := make([]string, 0, 10)
+	parts := make([]string, 0, 5)
 	if m.notice != "" {
 		parts = append(parts, m.notice)
 	}
 	if m.err != nil && len(m.containers) > 0 {
 		parts = append(parts, "error: "+describeError(m.err))
 	}
+	if stats := m.statsLabel(); stats != "" {
+		parts = append(parts, stats)
+	}
 
 	parts = append(parts,
-		m.keys.Label(keymap.ActionDockerUp)+"/"+m.keys.Label(keymap.ActionDockerDown)+": mover",
-		m.keys.Label(keymap.ActionDockerStats)+": stats",
-		m.keys.Label(keymap.ActionDockerLogs)+": logs",
 		m.scopeHint(),
-		m.keys.Label(keymap.ActionDockerStart)+": start",
-		m.keys.Label(keymap.ActionDockerStop)+": stop",
-		m.keys.Label(keymap.ActionDockerRestart)+": restart",
-		m.keys.Label(keymap.ActionDockerRefresh)+": refrescar",
+		m.keys.Label(keymap.ActionDockerLogs)+": logs",
+		"ticker solo con la pestaña visible",
+		"stats bajo demanda",
+		"logs Tail=100 · Follow=false",
 	)
 
-	return strings.Join(parts, columnSeparator)
+	return strings.Join(parts, "  ·  ")
 }
 
 // confirmLines renders the confirmation over the body of the panel.
@@ -156,4 +182,64 @@ func pad(lines []string, height int) []string {
 	}
 
 	return lines
+}
+
+// padCells clips or pads a styled row to exactly width cells.
+func padCells(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+
+	if lipgloss.Width(text) > width {
+		return truncate(text, width)
+	}
+
+	if gap := width - lipgloss.Width(text); gap > 0 {
+		return text + strings.Repeat(" ", gap)
+	}
+
+	return text
+}
+
+// styledContainerRow paints each column with the semantic token of its value.
+func styledContainerRow(container domain.ContainerSummary, width int) string {
+	name := padRight(truncate(containerLabel(container), nameColumn), nameColumn)
+	image := styles.MetaPlain.Render(padRight(truncate(container.Image, imageColumn), imageColumn))
+	state := stateCell(container.State)
+	health := healthCell(container.Health)
+	ports := styles.MetaPlain.Render(portLabel(container.Ports))
+
+	line := name + columnGap + image + columnGap + state + columnGap + health + columnGap + ports
+
+	return padCells(line, width)
+}
+
+// stateCell paints the state dot and its label.
+func stateCell(state domain.ContainerState) string {
+	theme := styles.CurrentTheme()
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Muted))
+
+	switch state {
+	case domain.ContainerRunning:
+		style = style.Foreground(lipgloss.Color(theme.Green))
+	case domain.ContainerExited, domain.ContainerDead:
+		style = style.Foreground(lipgloss.Color(theme.Red))
+	}
+
+	return style.Render(padRight("● "+state.String(), stateColumn))
+}
+
+// healthCell paints the health column.
+func healthCell(health domain.HealthState) string {
+	theme := styles.CurrentTheme()
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Muted))
+
+	switch health {
+	case domain.HealthHealthy:
+		style = style.Foreground(lipgloss.Color(theme.Green))
+	case domain.HealthUnhealthy:
+		style = style.Foreground(lipgloss.Color(theme.Red))
+	}
+
+	return style.Render(padRight(healthLabel(health), healthColumn))
 }

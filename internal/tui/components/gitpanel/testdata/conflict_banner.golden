@@ -1,5 +1,5 @@
-git · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
-Cambios │ Diff │ Ramas │ Stash │ Historial
+ GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
+  Cambios    Diff    Ramas    Stash    Historial
 A. staged.txt
 .M normal.txt
 ?? nuevo.txt · sin seguimiento
@@ -13,4 +13,4 @@ UU conflict.txt · conflicto
 
 
 
-tab: sección · k / up/j / down: mover · L: columnas · H: lista · enter: diff de…
+tab: sección · worktree · 5 cambios · 2 preparado · 1 conflicto · s: preparar ·…

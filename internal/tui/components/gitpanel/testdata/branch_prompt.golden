@@ -1,15 +1,15 @@
-git · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
-Cambios │ Diff │ Ramas │ Stash │ Historial
-rama nueva · nombre [punto de partida]
-> feature-ui                                                                    
-enter: confirmar · esc: cancelar
+ GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A
+  Cambios    Diff    Ramas    Stash    Historial
 
 
 
-
-
-
-
+       ╭────────────────────────────────────────────────────────────────╮
+       │                                                                │
+       │  RAMA NUEVA · NOMBRE [PUNTO DE PARTIDA]                        │
+       │  > feature-ui                                               …  │
+       │  enter confirma · esc cancela                                  │
+       │                                                                │
+       ╰────────────────────────────────────────────────────────────────╯
 
 
 

@@ -399,8 +399,8 @@ func TestNewLoadsStatusAndBranchesOnInit(t *testing.T) {
 
 	view := plain(m.View())
 	for _, want := range []string{
-		"git · rama main · origin/main · ↑2 · ↓1 · 5 cambios",
-		"Cambios │ Diff │ Ramas │ Stash │ Historial",
+		"GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios",
+		"Cambios    Diff    Ramas    Stash    Historial",
 		"tab: sección",
 	} {
 		if !strings.Contains(view, want) {
@@ -1116,7 +1116,7 @@ func TestCommitModalCapturesInputAndCommits(t *testing.T) {
 	}
 
 	view := plain(m.View())
-	for _, want := range []string{"commit · mensaje", "ctrl+s: confirmar"} {
+	for _, want := range []string{"COMMIT", "ctrl+s confirma"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View() = %q, want %q", view, want)
 		}

@@ -182,7 +182,7 @@ func TestGitPanelClickOnATabSwitchesSection(t *testing.T) {
 	}
 
 	// The labels are "Cambios │ Diff │ Ramas │ Stash │ Historial", so "Ramas" starts at column 17.
-	m = update(t, m, click(18, m.gitRect.Min.Y+1))
+	m = update(t, m, click(20, m.gitRect.Min.Y+1))
 
 	if got := m.git.Section(); got != gitpanel.Branches {
 		t.Errorf("Section() = %v, want the clicked tab", got)

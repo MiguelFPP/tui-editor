@@ -367,7 +367,7 @@ func TestTheModalKeepsItsErrorAndDraftUntilTheWriteAnswers(t *testing.T) {
 	}
 
 	view := plain(failed.View())
-	for _, want := range []string{"error", "permiso denegado", "borrador", "esc: cancelar"} {
+	for _, want := range []string{"error", "permiso denegado", "borrador", "esc cancela"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View() = %q, want %q", view, want)
 		}
@@ -377,13 +377,13 @@ func TestTheModalKeepsItsErrorAndDraftUntilTheWriteAnswers(t *testing.T) {
 func TestTitleReportsTheStateOfThePanel(t *testing.T) {
 	m := open(t, opsFake(t))
 
-	want := "git · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A"
+	want := "GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios · 1 conflicto · o/t/A"
 	if got := m.titleText(); got != want {
 		t.Errorf("titleText() = %q, want %q", got, want)
 	}
 
 	m.writing = true
-	if got := m.titleText(); !strings.Contains(got, "git · escribiendo… · rama main") {
+	if got := m.titleText(); !strings.Contains(got, "GIT · escribiendo… · rama main") {
 		t.Errorf("titleText() = %q, want the write without an operation, before the identity", got)
 	}
 
@@ -394,7 +394,7 @@ func TestTitleReportsTheStateOfThePanel(t *testing.T) {
 
 	m.writing, m.writeOp = false, ""
 	m.writeErr = domain.ErrGitIndexLocked
-	if got := m.titleText(); !strings.Contains(got, "git · error · rama main") {
+	if got := m.titleText(); !strings.Contains(got, "GIT · error · rama main") {
 		t.Errorf("titleText() = %q, want the failure marked", got)
 	}
 	if view := plain(m.View()); !strings.Contains(view, "error al escribir: el índice de git está bloqueado") {
@@ -409,7 +409,7 @@ func TestUnbornTitleKeepsTheBranch(t *testing.T) {
 	}
 
 	m := open(t, git)
-	if got, want := m.titleText(), "git · rama main · sin commits"; got != want {
+	if got, want := m.titleText(), "GIT · rama main · sin commits"; got != want {
 		t.Errorf("titleText() = %q, want %q", got, want)
 	}
 }
