@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-30
+
+The `Git` panel reaches commit details and keeps every section navigable in the
+two-column layout; the split diff wraps long lines instead of breaking the
+columns.
+
+### Added
+
+- `Git`: `Enter` on a `History` commit opens a full-page detail with the short
+  hash, author, date, subject, message body, totals and the diff of every file.
+  `esc` or `Enter` returns to the list and the arrows scroll the detail.
+- `Git`: loading and failure states for the commit detail, with stale answers
+  discarded.
+
+### Changed
+
+- `Git`: switching to `Ramas`, `Stash` or `Historial` recalculates the layout,
+  so the keyboard, the wheel and the mouse use the active section's cursor and
+  scroll. `esc` restores the two-column shape when returning to `Cambios`.
+- The split diff wraps lines wider than a column into continuation rows, keeps
+  the gutter blank and the line tint, and never clips the text. The hunk spans
+  follow the wrapped rows, so the cursor, the click and the staging stay
+  aligned with the draw.
+- `github.com/charmbracelet/x/ansi` is now a direct dependency for ANSI-aware
+  wrapping; it was already in the module graph.
+
+### Fixed
+
+- The split diff no longer overflows its column when the exact content of a
+  side has a line wider than the column.
+
 ## [0.9.0] - 2026-11-30
 
 A visual redesign of the TUI around the Tokyo Night palette, plus a Git panel
@@ -318,7 +349,8 @@ First runnable MVP.
 - Hexagonal layout (`domain`, `ports`, `adapters`, `tui`) with `main` as the
   composition root, plus shared fakes for tests.
 
-[Unreleased]: https://github.com/MiguelFPP/tui-editor/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/MiguelFPP/tui-editor/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/MiguelFPP/tui-editor/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/MiguelFPP/tui-editor/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/MiguelFPP/tui-editor/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/MiguelFPP/tui-editor/compare/v0.7.0...v0.8.0
