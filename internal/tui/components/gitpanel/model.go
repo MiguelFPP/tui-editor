@@ -184,6 +184,13 @@ type historyLoadedMsg struct {
 	err  error
 }
 
+// commitDetailMsg carries the full detail of one commit.
+type commitDetailMsg struct {
+	seq    int
+	detail domain.CommitDetail
+	err    error
+}
+
 // diffLoadedMsg carries the diff of the requested path.
 type diffLoadedMsg struct {
 	seq  int
@@ -250,6 +257,9 @@ type Model struct {
 	commit  commitModal
 	prompt  promptModal
 	confirm confirmModal
+
+	// detail is the full-page view of one commit, opened from the History section.
+	detail detailState
 
 	loading loadingState
 	errs    errorState
@@ -366,6 +376,20 @@ type confirmModal struct {
 	err    error
 }
 
+// detailState is the full-page view of one commit, opened from the History section.
+type detailState struct {
+	open    bool
+	loading bool
+	loaded  bool
+	err     error
+	commit  domain.Commit
+	data    domain.CommitDetail
+	// body is the rendered detail, kept across renders and rebuilt on resize.
+	body   []string
+	scroll int
+	seq    int
+}
+
 type loadingState struct {
 	status   bool
 	branches bool
@@ -387,6 +411,7 @@ type seqState struct {
 	branches int
 	stashes  int
 	history  int
+	detail   int
 	diff     int
 	sides    int
 	write    int
@@ -499,9 +524,9 @@ func promptCharLimit(kind promptKind) int {
 	return domain.MaxBranchNameBytes
 }
 
-// CapturesInput reports that a modal owns the keyboard of the panel.
+// CapturesInput reports that a modal or the commit detail owns the keyboard of the panel.
 func (m Model) CapturesInput() bool {
-	return m.commit.open || m.prompt.open || m.confirm.open
+	return m.commit.open || m.prompt.open || m.confirm.open || m.detail.open
 }
 
 // modalWidth keeps the editor one cell inside the panel.
@@ -589,10 +614,14 @@ func (m *Model) sync() {
 		m.diffBody, m.diffLines, m.hunkRows = "", nil, nil
 		m.highlighted, m.highlightKey = nil, ""
 	} else {
-		m.diffBody = m.renderPreview()
-		m.diffLines = strings.Split(m.diffBody, "\n")
-		m.hunkRows = m.previewSpans()
+		m.diffBody, m.diffLines, m.hunkRows = m.renderPreview()
 		m.highlighted, m.highlightKey = m.highlightedPreview(), m.highlightKeyFor()
+	}
+
+	// The commit detail re-renders on every geometry change, so a resize keeps its diff readable.
+	if m.detail.open && m.detail.loaded {
+		m.detail.body = m.renderDetailBody()
+		m.clampDetailScroll()
 	}
 
 	m.markColumns()
@@ -619,13 +648,18 @@ func (m Model) splitDiffWanted() bool {
 	return m.split && m.previewWidth() >= minSplitDiffWidth
 }
 
-// renderPreview draws the diff with the widest layout the preview can hold.
-func (m Model) renderPreview() string {
+// renderPreview draws the diff with the widest layout the preview can hold and reports the rows of
+// every hunk in the very same body it returns.
+func (m Model) renderPreview() (string, []string, []rowSpan) {
 	if m.splitDiffWanted() {
-		return common.RenderDiffSplitSides(m.diff, m.previewWidth(), true, m.diffSides())
+		layout := common.RenderDiffSplitLayout(m.diff, m.previewWidth(), true, m.diffSides())
+
+		return layout.Body, strings.Split(layout.Body, "\n"), spansFromHunkRows(layout.HunkRows)
 	}
 
-	return common.RenderDiff(m.diff, m.previewWidth(), true)
+	body := common.RenderDiff(m.diff, m.previewWidth(), true)
+
+	return body, strings.Split(body, "\n"), diffSpans(m.diff)
 }
 
 // diffSides returns the exact content of both sides when it belongs to the loaded diff.
@@ -645,14 +679,22 @@ func (m Model) sidesMatchesDiff() bool {
 	return m.loaded && m.sides.path == m.diff.Path && m.sides.staged == m.diff.Staged
 }
 
-// previewSpans locates every hunk inside the rendered preview, so the hunk cursor and the clicks
-// follow the layout that was actually drawn.
-func (m Model) previewSpans() []rowSpan {
-	if m.splitDiffWanted() {
-		return alignedSpans(m.diff)
+// spansFromHunkRows turns the display rows of every hunk into the spans the cursor and the clicks
+// use; the first row of the section names the diff, so the first hunk starts one row below it.
+func spansFromHunkRows(counts []int) []rowSpan {
+	if len(counts) == 0 {
+		return nil
 	}
 
-	return diffSpans(m.diff)
+	spans := make([]rowSpan, 0, len(counts))
+	start := 1
+	for _, count := range counts {
+		end := start + max(count, 0)
+		spans = append(spans, rowSpan{start: start, end: end})
+		start = end
+	}
+
+	return spans
 }
 
 // sidePaths resolves the path of each side; a rename reads its pre-image.
@@ -672,25 +714,6 @@ func sideSources(staged bool) (sideSource, sideSource) {
 	}
 
 	return sideSource{rev: domain.RevIndex}, sideSource{worktree: true}
-}
-
-// alignedSpans is diffSpans for the side-by-side layout: each hunk is its title plus its aligned
-// rows, which can differ from the number of raw lines.
-func alignedSpans(diff domain.Diff) []rowSpan {
-	if diff.IsEmpty() || diff.Binary {
-		return nil
-	}
-
-	spans := make([]rowSpan, 0, len(diff.Hunks))
-	row := 1 // the first row of the section names the diff
-
-	for _, hunk := range domain.AlignDiff(diff) {
-		rows := len(hunk.Rows) + 1
-		spans = append(spans, rowSpan{start: row, end: row + rows})
-		row += rows
-	}
-
-	return spans
 }
 
 // highlightKeyFor identifies the cached preview; the exact mode enters the key, so a late sides
@@ -785,6 +808,11 @@ func (m *Model) scrollPreviewBy(delta int) {
 // clampOffset keeps one column offset inside its rows for the given viewport height.
 func (m Model) clampOffset(offset, rows, height int) int {
 	return min(max(offset, 0), max(rows-height, 0))
+}
+
+// clampDetailScroll keeps the detail window inside the rendered body.
+func (m *Model) clampDetailScroll() {
+	m.detail.scroll = m.clampOffset(m.detail.scroll, len(m.detail.body), m.bodyHeight())
 }
 
 // scrollListToCursor moves the list offset so the Changes cursor stays visible.
@@ -1430,6 +1458,15 @@ func (m Model) selectedStashIndex() (int, bool) {
 	}
 
 	return m.stashes[m.cursors[Stash]].Index, true
+}
+
+// selectedCommit returns the commit under the cursor of the History section.
+func (m Model) selectedCommit() (domain.Commit, bool) {
+	if m.cursors[History] < 0 || m.cursors[History] >= len(m.history.Commits) {
+		return domain.Commit{}, false
+	}
+
+	return m.history.Commits[m.cursors[History]], true
 }
 
 // sectionError returns the failure of one section, if any.
