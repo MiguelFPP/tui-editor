@@ -614,9 +614,7 @@ func (m *Model) sync() {
 		m.diffBody, m.diffLines, m.hunkRows = "", nil, nil
 		m.highlighted, m.highlightKey = nil, ""
 	} else {
-		m.diffBody = m.renderPreview()
-		m.diffLines = strings.Split(m.diffBody, "\n")
-		m.hunkRows = m.previewSpans()
+		m.diffBody, m.diffLines, m.hunkRows = m.renderPreview()
 		m.highlighted, m.highlightKey = m.highlightedPreview(), m.highlightKeyFor()
 	}
 
@@ -650,13 +648,18 @@ func (m Model) splitDiffWanted() bool {
 	return m.split && m.previewWidth() >= minSplitDiffWidth
 }
 
-// renderPreview draws the diff with the widest layout the preview can hold.
-func (m Model) renderPreview() string {
+// renderPreview draws the diff with the widest layout the preview can hold and reports the rows of
+// every hunk in the very same body it returns.
+func (m Model) renderPreview() (string, []string, []rowSpan) {
 	if m.splitDiffWanted() {
-		return common.RenderDiffSplitSides(m.diff, m.previewWidth(), true, m.diffSides())
+		layout := common.RenderDiffSplitLayout(m.diff, m.previewWidth(), true, m.diffSides())
+
+		return layout.Body, strings.Split(layout.Body, "\n"), spansFromHunkRows(layout.HunkRows)
 	}
 
-	return common.RenderDiff(m.diff, m.previewWidth(), true)
+	body := common.RenderDiff(m.diff, m.previewWidth(), true)
+
+	return body, strings.Split(body, "\n"), diffSpans(m.diff)
 }
 
 // diffSides returns the exact content of both sides when it belongs to the loaded diff.
@@ -676,14 +679,22 @@ func (m Model) sidesMatchesDiff() bool {
 	return m.loaded && m.sides.path == m.diff.Path && m.sides.staged == m.diff.Staged
 }
 
-// previewSpans locates every hunk inside the rendered preview, so the hunk cursor and the clicks
-// follow the layout that was actually drawn.
-func (m Model) previewSpans() []rowSpan {
-	if m.splitDiffWanted() {
-		return alignedSpans(m.diff)
+// spansFromHunkRows turns the display rows of every hunk into the spans the cursor and the clicks
+// use; the first row of the section names the diff, so the first hunk starts one row below it.
+func spansFromHunkRows(counts []int) []rowSpan {
+	if len(counts) == 0 {
+		return nil
 	}
 
-	return diffSpans(m.diff)
+	spans := make([]rowSpan, 0, len(counts))
+	start := 1
+	for _, count := range counts {
+		end := start + max(count, 0)
+		spans = append(spans, rowSpan{start: start, end: end})
+		start = end
+	}
+
+	return spans
 }
 
 // sidePaths resolves the path of each side; a rename reads its pre-image.
@@ -703,25 +714,6 @@ func sideSources(staged bool) (sideSource, sideSource) {
 	}
 
 	return sideSource{rev: domain.RevIndex}, sideSource{worktree: true}
-}
-
-// alignedSpans is diffSpans for the side-by-side layout: each hunk is its title plus its aligned
-// rows, which can differ from the number of raw lines.
-func alignedSpans(diff domain.Diff) []rowSpan {
-	if diff.IsEmpty() || diff.Binary {
-		return nil
-	}
-
-	spans := make([]rowSpan, 0, len(diff.Hunks))
-	row := 1 // the first row of the section names the diff
-
-	for _, hunk := range domain.AlignDiff(diff) {
-		rows := len(hunk.Rows) + 1
-		spans = append(spans, rowSpan{start: row, end: row + rows})
-		row += rows
-	}
-
-	return spans
 }
 
 // highlightKeyFor identifies the cached preview; the exact mode enters the key, so a late sides
