@@ -4,10 +4,11 @@ TUI multiplataforma en Go que unifica el flujo diario de desarrollo: exploració
 y edición rápida de archivos, control completo de Git y monitorización de
 contenedores Docker. Funciona con teclado y ratón.
 
-Estado actual: **v0.8.1 (refresco del panel Git con cambios externos)**. Sobre
-v0.8.0, esta versión relee el worktree mientras la pestaña Git está visible, así
-que un editor externo o un harness agéntico se reflejan sin pulsar `r` ni
-reabrir la TUI. Los instaladores no cambian.
+Estado actual: **v0.9.0 (rediseño visual y panel Git con cambios/preparados)**.
+Sobre v0.8.1, esta versión estrena la estética Tokyo Night, paneles sin cajas,
+pestañas numeradas y barra de estado contextual. El panel Git separa los
+cambios del worktree de los preparados en dos listas apiladas y Files añade la
+línea de metadatos al árbol y al editor. Los instaladores no cambian.
 
 ## Demo
 
@@ -153,14 +154,14 @@ Opciones de `install.sh`:
 ```bash
 # Versión concreta y directorio propio
 curl -fsSL https://raw.githubusercontent.com/MiguelFPP/tui-editor/main/scripts/install.sh \
-  | sh -s -- --version v0.8.1 --dir "$HOME/bin"
+  | sh -s -- --version v0.9.0 --dir "$HOME/bin"
 
 # Sin verificar el checksum (no recomendado)
 curl -fsSL https://raw.githubusercontent.com/MiguelFPP/tui-editor/main/scripts/install.sh \
   | sh -s -- --no-verify
 ```
 
-Opciones de `install.ps1`: `-Version v0.8.1`, `-Dir C:\Tools\tui-editor`,
+Opciones de `install.ps1`: `-Version v0.9.0`, `-Dir C:\Tools\tui-editor`,
 `-NoVerify` y `-NoPath` (no tocar el `PATH` de usuario).
 
 Ningún instalador requiere `sudo` por sí mismo: si escribes en un directorio del
@@ -191,12 +192,12 @@ linux/darwin/windows × amd64/arm64, más un `checksums.txt`, desde la página d
 [releases](https://github.com/MiguelFPP/tui-editor/releases).
 
 El nombre del asset **incluye la versión**, así que sustituye `<version>` por la
-versión publicada (por ejemplo `0.8.1`; el prefijo `v` no forma parte del
+versión publicada (por ejemplo `0.9.0`; el prefijo `v` no forma parte del
 nombre):
 
 ```bash
 # Linux amd64
-version=0.8.1
+version=0.9.0
 curl -fL -O "https://github.com/MiguelFPP/tui-editor/releases/download/v${version}/tui-editor_${version}_linux_amd64.tar.gz"
 tar -xzf "tui-editor_${version}_linux_amd64.tar.gz"
 ./tui-editor --version
@@ -238,7 +239,7 @@ Para inyectar la versión igual que GoReleaser:
 
 ```bash
 go build -trimpath \
-  -ldflags "-s -w -X main.version=0.8.1 -X main.commit=$(git rev-parse --short HEAD)" \
+  -ldflags "-s -w -X main.version=0.9.0 -X main.commit=$(git rev-parse --short HEAD)" \
   -o tui-editor ./cmd/tui-editor
 ```
 
@@ -380,7 +381,9 @@ En las secciones `Cambios` y `Diff`, el panel muestra la lista a la izquierda y
 el preview del diff a la derecha cuando el ancho es de 100 celdas o más. La
 lista ocupa el 40 % con mínimo 28 celdas y el preview conserva al menos 34; por
 debajo de 100 celdas, o con `git_layout: "single"`, el panel vuelve a una sola
-columna sin perder contenido. Cada columna se dibuja en su propio marco.
+columna sin perder contenido. Ambas columnas comparten un divisor de una celda,
+sin marcos. La lista separa `CAMBIOS` y `PREPARADOS` en dos bloques apilados; un
+archivo con cambios en ambos lados aparece en los dos.
 
 - `L` alterna entre una y dos columnas y guarda `git_layout` en `config.json`,
   conservando el tema, los atajos y el layout del árbol.
@@ -645,8 +648,8 @@ El release se dispara con un tag `v*`:
 
 ```bash
 # el usuario crea el tag; el workflow .github/workflows/release.yml publica
-git tag v0.8.1
-git push origin v0.8.1
+git tag v0.9.0
+git push origin v0.9.0
 ```
 
 El workflow usa GoReleaser v2.20.2 (`.goreleaser.yaml`) y `GITHUB_TOKEN` para
@@ -657,7 +660,7 @@ el gate de CI (`test`) siguen siendo la vía de merge.
 
 | Flag | Default | Descripción |
 | --- | --- | --- |
-| `--version` | — | Imprime `tui-editor 0.8.1` (builds de release añaden el commit) y sale con código 0 |
+| `--version` | — | Imprime `tui-editor 0.9.0` (builds de release añaden el commit) y sale con código 0 |
 | `--repo DIR` | directorio actual | Raíz del repositorio. Debe existir y ser un directorio; se guarda en ruta absoluta |
 | `--editor CMD` | `$EDITOR` o `vim` | Comando del editor externo; el binario debe existir en el `PATH` del entorno donde corre la TUI |
 | `--docker-host URL` | `$DOCKER_HOST` | Endpoint del daemon Docker. Solo se aceptan los esquemas `unix`, `tcp` y `npipe`; el socket no se valida al arrancar |

@@ -116,14 +116,14 @@ func TestGitPanelClickSelectsTheRowUnderTheCursor(t *testing.T) {
 	m = drain(t, m, m.Init())
 	m = update(t, m, typed('2'))
 
-	// Each column draws its own frame: the row rectangles start inside the list bounds.
+	// The first row is the CAMBIOS group header; the two files follow.
 	list := m.git.ListBounds()
 	m = update(t, m, click(list.Min.X+1, list.Min.Y))
 	if m.Focus() != FocusGit {
 		t.Fatalf("Focus() = %v, want git", m.Focus())
 	}
 
-	m = update(t, m, click(list.Min.X+1, list.Min.Y+1))
+	m = update(t, m, click(list.Min.X+1, list.Min.Y+2))
 
 	model, cmd := press(t, m, typed('s'))
 	model = drain(t, model, cmd)
@@ -138,7 +138,12 @@ func TestGitPanelClickSelectsTheRowUnderTheCursor(t *testing.T) {
 
 func TestGitPanelClickPicksTheHunkUnderTheCursor(t *testing.T) {
 	deps := testDeps(t)
-	git := stagedGit(t, deps)
+	git := deps.Git.(*fakes.GitService)
+	git.OnStatus = func(context.Context) (domain.GitStatus, error) {
+		return domain.GitStatus{Branch: "main", Files: []domain.GitFileStatus{{
+			Path: "main.go", Index: domain.GitUnmodified, Worktree: domain.GitModified,
+		}}}, nil
+	}
 	git.OnDiff = func(_ context.Context, req domain.DiffRequest) (domain.Diff, error) {
 		return twoHunkDiff(req.Path), nil
 	}
@@ -182,7 +187,7 @@ func TestGitPanelClickOnATabSwitchesSection(t *testing.T) {
 	}
 
 	// The labels are "Cambios │ Diff │ Ramas │ Stash │ Historial", so "Ramas" starts at column 17.
-	m = update(t, m, click(18, m.gitRect.Min.Y+1))
+	m = update(t, m, click(20, m.gitRect.Min.Y+1))
 
 	if got := m.git.Section(); got != gitpanel.Branches {
 		t.Errorf("Section() = %v, want the clicked tab", got)

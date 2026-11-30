@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+A visual redesign of the TUI around the Tokyo Night palette, plus a Git panel
+that keeps the worktree changes and the prepared ones in separate lists.
+
+### Added
+
+- A centred header with the repository path and the version, numbered tabs
+  (`1 Files`, `2 Git`, `3 Docker`) and global controls on the right.
+- A contextual status bar with the active module, its counters and shortcuts,
+  plus a floating pill toast for notices and errors.
+- `Files`: explorer header with a counter, a permanent filter row, a tree with
+  chevrons and per-extension dots, full-width selection, and a preview header
+  with the lexer, line count and size.
+- `Files`: metadata footers for the tree and the editor, with contextual
+  shortcuts and the preview rendering details.
+- `Git`: stacked `CAMBIOS` and `PREPARADOS` lists. A partially staged file
+  appears in both, empty groups are hidden, and `Enter` opens the diff of the
+  side that owns the entry.
+- `Git`: underlined sub-tabs, a one-cell divider between the list and the diff,
+  hunk headers with a tinted band, and floating rounded modals.
+- `Docker`: a frameless table with uppercase headers, state and health dots,
+  full-width selection and a technical footer.
+
+### Changed
+
+- The base panels no longer draw boxes: hierarchy comes from backgrounds,
+  spacing and one-cell dividers. Rounded borders are reserved for modals,
+  toasts and overlays.
+- The Tokyo Night palette is the default: canvas `#0f111a`, header `#161926`,
+  selection `#1e2538`, divider `#1f2335`, text `#d8dee9`, muted `#565f89`,
+  blue `#7aa2f7`, green `#9ece6a`, red `#f7768e` and purple `#bb9af7`.
+- The Git cursor skips group headers, and the mouse cannot select them either.
+- The version is injected from `main` and shown in the header.
+
+### Fixed
+
+- The Git footer and the status bar use singular or plural when counting
+  prepared files.
+- The Git counters distinguish worktree changes from prepared ones.
+
 ## [0.8.1] - 2026-11-20
 
 The `Git` panel catches up with changes made outside the TUI.
@@ -277,7 +318,8 @@ First runnable MVP.
 - Hexagonal layout (`domain`, `ports`, `adapters`, `tui`) with `main` as the
   composition root, plus shared fakes for tests.
 
-[Unreleased]: https://github.com/MiguelFPP/tui-editor/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/MiguelFPP/tui-editor/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/MiguelFPP/tui-editor/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/MiguelFPP/tui-editor/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/MiguelFPP/tui-editor/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/MiguelFPP/tui-editor/compare/v0.6.0...v0.7.0

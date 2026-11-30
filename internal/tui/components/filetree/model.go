@@ -6,11 +6,13 @@ import (
 	"errors"
 	"image"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/MiguelFPP/tui-editor/internal/domain"
 	"github.com/MiguelFPP/tui-editor/internal/ports"
@@ -22,6 +24,8 @@ const (
 	defaultWidth  = 40
 	defaultHeight = 20
 	minRows       = 1
+	headerRows    = 2
+	footerRows    = 1
 
 	loadTimeout      = 5 * time.Second
 	doubleClickDelay = 400 * time.Millisecond
@@ -126,29 +130,43 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the header (filter or error) plus the visible rows.
+// View renders the section header, the filter row, the visible rows and the shortcut footer.
 func (m Model) View() string {
 	items := m.displayed()
 
-	lines := make([]string, 0, m.rows()+1)
-	if line, ok := m.headerLine(); ok {
-		lines = append(lines, line)
-	}
-
+	body := make([]string, 0, m.rows())
 	if len(items) == 0 {
 		if line, ok := m.emptyLine(); ok {
-			lines = append(lines, line)
+			body = append(body, padCells(line, m.size.X))
 		}
-
-		return strings.Join(lines, "\n")
+	} else {
+		end := min(m.offset+m.rows(), len(items))
+		for i := m.offset; i < end; i++ {
+			body = append(body, m.row(items[i], i == m.cursor))
+		}
 	}
 
-	end := min(m.offset+m.rows(), len(items))
-	for i := m.offset; i < end; i++ {
-		lines = append(lines, m.row(items[i], i == m.cursor))
-	}
+	lines := make([]string, 0, m.rows()+headerRows+footerRows)
+	lines = append(lines, m.sectionHeader(), m.filterLine())
+	lines = append(lines, padRows(body, m.rows(), m.size.X)...)
+	lines = append(lines, m.footerLine())
 
 	return strings.Join(lines, "\n")
+}
+
+// padRows fills the body to height rows so the footer stays at the bottom of the panel.
+func padRows(rows []string, height, width int) []string {
+	out := make([]string, 0, max(height, 0))
+	for index := 0; index < height; index++ {
+		line := ""
+		if index < len(rows) {
+			line = rows[index]
+		}
+
+		out = append(out, padCells(line, width))
+	}
+
+	return out
 }
 
 // SetBounds places the component in the terminal and recomputes the viewport.
@@ -179,6 +197,11 @@ func (m Model) Selected() (domain.FileNode, bool) {
 // Filter returns the active filter, empty when none.
 func (m Model) Filter() string {
 	return m.filter
+}
+
+// Summary is the one-line counter the root status bar shows.
+func (m Model) Summary() string {
+	return strconv.Itoa(len(m.displayed())) + " entradas"
 }
 
 // Loading reports whether a listing is still pending.
@@ -473,7 +496,7 @@ func (m *Model) sync() {
 	}
 
 	rects := make([]image.Rectangle, 0, rows)
-	top := m.bounds.Min.Y + m.headerRows()
+	top := m.bounds.Min.Y + headerRows
 	for i := m.offset; i < len(items) && len(rects) < rows; i++ {
 		rects = append(rects, image.Rect(m.bounds.Min.X, top+len(rects), m.bounds.Max.X, top+len(rects)+1))
 	}
@@ -527,28 +550,81 @@ func (m Model) displayed() []Item {
 }
 
 func (m Model) rows() int {
-	return max(m.size.Y-m.headerRows(), minRows)
+	return max(m.size.Y-headerRows-footerRows, minRows)
 }
 
-func (m Model) headerRows() int {
-	if m.err != nil || m.filtering || m.filter != "" {
-		return 1
+// footerText is the contextual shortcut line above the status bar.
+func (m Model) footerText() string {
+	parts := []string{
+		keyGlyph(primaryKey(m.keys, keymap.ActionTreeActivate)) + " abre",
+		keyGlyph(primaryKey(m.keys, keymap.ActionTreeExpand)) + " expande",
+		keyGlyph(primaryKey(m.keys, keymap.ActionTreeFilter)) + " filtra",
 	}
 
-	return 0
+	return strings.Join(parts, " · ")
 }
 
-func (m Model) headerLine() (string, bool) {
+// keyGlyph renders the arrow keys with their symbol; every other key keeps its label.
+func keyGlyph(bound string) string {
+	switch bound {
+	case "up":
+		return "↑"
+	case "down":
+		return "↓"
+	case "left":
+		return "←"
+	case "right":
+		return "→"
+	default:
+		return bound
+	}
+}
+
+// footerLine paints the shortcut line across the panel width.
+func (m Model) footerLine() string {
+	return padCells(styles.FooterMeta.Render(m.footerText()), m.size.X)
+}
+
+// primaryKey names the first effective key of an action.
+func primaryKey(keys keymap.Registry, action keymap.Action) string {
+	bound := keys.Keys(action)
+	if len(bound) == 0 {
+		return ""
+	}
+
+	return bound[0]
+}
+
+// sectionHeader names the panel and counts the visible nodes.
+func (m Model) sectionHeader() string {
+	label := "EXPLORADOR"
+	right := strconv.Itoa(len(m.displayed()))
+
+	gap := max(m.size.X-lipgloss.Width(label)-lipgloss.Width(right)-2, 0)
+
+	return styles.SubBar.Render(" ") + styles.SectionTitle.Render(label) +
+		styles.SubBar.Render(strings.Repeat(" ", gap)) +
+		styles.SectionTitle.Render(right+" ")
+}
+
+// filterLine is always present: the placeholder teaches the key that starts a filter.
+func (m Model) filterLine() string {
+	var text string
 	switch {
 	case m.err != nil:
-		return styles.Fail.Render("error: " + m.err.Error()), true
+		text = styles.Fail.Render("error: " + m.err.Error())
 	case m.filtering:
-		return styles.Meta.Render(m.keys.Label(keymap.ActionTreeFilter) + m.filter + "▏"), true
+		text = styles.HintKey.Render(m.keys.Label(keymap.ActionTreeFilter)) + " " +
+			m.filter + styles.HintKey.Render("▏")
 	case m.filter != "":
-		return styles.Meta.Render("filtro: " + m.keys.Label(keymap.ActionTreeFilter) + m.filter), true
+		text = styles.HintKey.Render(m.keys.Label(keymap.ActionTreeFilter)) + " " +
+			styles.Meta.Render(m.filter)
 	default:
-		return "", false
+		text = styles.HintKey.Render(m.keys.Label(keymap.ActionTreeFilter)) + " " +
+			styles.Placeholder.Render("filtrar por nombre")
 	}
+
+	return padCells(text, m.size.X)
 }
 
 func (m Model) emptyLine() (string, bool) {
@@ -569,16 +645,22 @@ func (m Model) loadingNow() bool {
 }
 
 func (m Model) row(item Item, active bool) string {
-	text := m.rowText(item)
+	width := max(m.size.X, 1)
 
-	switch {
-	case active:
-		return styles.Cursor.Render(text)
-	case item.Node.Kind == domain.Dir:
-		return styles.Dir.Render(text)
-	default:
-		return text
+	if active {
+		text := padCells(" "+m.rowText(item), max(width-1, 0))
+
+		return styles.SelectionMarker.Render("▏") + styles.Selection.Render(text)
 	}
+
+	if item.Node.Kind == domain.Dir {
+		return styles.Dir.Render(padCells(m.rowText(item), width))
+	}
+
+	indent := strings.Repeat("  ", item.Depth)
+	dot := styles.Dot(item.Node.Name).Render("▪")
+
+	return padCells(indent+dot+" "+item.Node.Name, width)
 }
 
 func (m Model) rowText(item Item) string {
@@ -596,10 +678,27 @@ func (m Model) rowText(item Item) string {
 			prefix += "▸ "
 		}
 	} else {
-		prefix += "  "
+		prefix += "▪ "
 	}
 
 	return truncate(prefix+label, m.size.X)
+}
+
+// padCells clips or pads a styled row to exactly width cells.
+func padCells(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+
+	if lipgloss.Width(text) > width {
+		return truncate(text, width)
+	}
+
+	if gap := width - lipgloss.Width(text); gap > 0 {
+		return text + strings.Repeat(" ", gap)
+	}
+
+	return text
 }
 
 func (m Model) clock() time.Time {

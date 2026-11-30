@@ -24,7 +24,7 @@ func shiftRight() tea.KeyPressMsg {
 
 // maxTreeWidth is the widest tree the canvas allows before the editor hits its minimum.
 func maxTreeWidth(width int) int {
-	return max(width-minEditorBox, minTree)
+	return max(width-minEditorBox-1, minTree)
 }
 
 // resizeStep presses one resize key and returns the model with its command already run.
@@ -57,13 +57,13 @@ func TestTreeResizeMovesTheBorderByTwoCells(t *testing.T) {
 		t.Errorf("treeWidthNow(%d) = %d, want %d", dragWidth, got, want)
 	}
 	if got := outerRect(model.treeRect).Dx(); got != want {
-		t.Errorf("tree frame = %d cells wide, want %d", got, want)
+		t.Errorf("tree width = %d cells, want %d", got, want)
 	}
-	if got := outerRect(model.editorRect).Dx(); got != dragWidth-want {
-		t.Errorf("editor frame = %d cells wide, want %d", got, dragWidth-want)
+	if got := outerRect(model.editorRect).Dx(); got != dragWidth-want-1 {
+		t.Errorf("editor width = %d cells, want %d", got, dragWidth-want-1)
 	}
-	if got := model.splitterRect.Min.X; got != want-1 {
-		t.Errorf("splitterRect.Min.X = %d, want the handle at %d", got, want-1)
+	if got := model.splitterRect.Min.X; got != want {
+		t.Errorf("splitterRect.Min.X = %d, want the handle at %d", got, want)
 	}
 	if len(*calls) != 1 {
 		t.Fatalf("SaveLayout calls = %d after shift+right, want exactly 1", len(*calls))
@@ -81,8 +81,8 @@ func TestTreeResizeMovesTheBorderByTwoCells(t *testing.T) {
 	if got := model.treeWidthNow(dragWidth); got != resizeTreeWidth {
 		t.Errorf("treeWidthNow(%d) = %d, want the previous %d", dragWidth, got, resizeTreeWidth)
 	}
-	if got := outerRect(model.editorRect).Dx(); got != dragWidth-resizeTreeWidth {
-		t.Errorf("editor frame = %d cells wide, want %d", got, dragWidth-resizeTreeWidth)
+	if got := outerRect(model.editorRect).Dx(); got != dragWidth-resizeTreeWidth-1 {
+		t.Errorf("editor width = %d cells, want %d", got, dragWidth-resizeTreeWidth-1)
 	}
 	if len(*calls) != 2 {
 		t.Fatalf("SaveLayout calls = %d after shift+left, want exactly 2", len(*calls))
@@ -141,15 +141,15 @@ func TestTreeResizeIsClampedAtBothEnds(t *testing.T) {
 	}
 
 	limit := maxTreeWidth(dragWidth)
-	grown := (limit - minTree) / treeStep
+	grown := (limit - minTree + treeStep - 1) / treeStep
 	if got := model.treeWidthNow(dragWidth); got != limit {
 		t.Errorf("treeWidthNow(%d) = %d after growing, want the limit %d", dragWidth, got, limit)
 	}
 	if saves != grown || len(*calls) != shrunk+grown {
 		t.Fatalf("saves/calls = %d/%d, want %d/%d", saves, len(*calls), grown, shrunk+grown)
 	}
-	if got := outerRect(model.editorRect).Dx(); got != dragWidth-limit {
-		t.Errorf("editor frame = %d cells wide, want %d", got, dragWidth-limit)
+	if got := outerRect(model.editorRect).Dx(); got != dragWidth-limit-1 {
+		t.Errorf("editor width = %d cells, want %d", got, dragWidth-limit-1)
 	}
 
 	// On the limit the key changes nothing and saves nothing.

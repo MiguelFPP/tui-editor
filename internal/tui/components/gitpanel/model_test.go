@@ -142,7 +142,6 @@ func withDiff(t *testing.T, git *fakes.GitService) Model {
 	t.Helper()
 
 	m := open(t, git)
-	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))
 
 	return m
@@ -399,8 +398,8 @@ func TestNewLoadsStatusAndBranchesOnInit(t *testing.T) {
 
 	view := plain(m.View())
 	for _, want := range []string{
-		"git · rama main · origin/main · ↑2 · ↓1 · 5 cambios",
-		"Cambios │ Diff │ Ramas │ Stash │ Historial",
+		"GIT · rama main · origin/main · ↑2 · ↓1 · 5 cambios",
+		"Cambios    Diff    Ramas    Stash    Historial",
 		"tab: sección",
 	} {
 		if !strings.Contains(view, want) {
@@ -409,11 +408,32 @@ func TestNewLoadsStatusAndBranchesOnInit(t *testing.T) {
 	}
 }
 
+// moveToChange places the Changes cursor on one path and side of the index.
+func moveToChange(t *testing.T, m Model, path domain.RelPath, staged bool) Model {
+	t.Helper()
+
+	m = goTo(t, m, Changes)
+
+	for range len(m.rows(Changes)) {
+		if entry, ok := m.selectedEntry(); ok && entry.file.Path == path && entry.staged == staged {
+			return m
+		}
+
+		m = press(t, m, key(tea.KeyDown))
+	}
+
+	t.Fatalf("no change %q (staged=%v)", path, staged)
+
+	return m
+}
+
 func TestChangesSectionListsFilesWithMarkers(t *testing.T) {
 	m := open(t, gitFake(t))
 
 	view := plain(m.View())
 	for _, want := range []string{
+		"CAMBIOS · 3",
+		"PREPARADOS · 2",
 		"A. staged.txt",
 		".M normal.txt",
 		"?? nuevo.txt · sin seguimiento",
@@ -425,8 +445,94 @@ func TestChangesSectionListsFilesWithMarkers(t *testing.T) {
 		}
 	}
 
-	if got, want := m.cursors[Changes], 0; got != want {
+	// The cursor starts on the first worktree file, after the CAMBIOS header.
+	if got, want := m.cursors[Changes], 1; got != want {
 		t.Errorf("cursor = %d, want %d", got, want)
+	}
+}
+
+func TestChangesSplitWorktreeAndPreparedGroups(t *testing.T) {
+	m := open(t, gitFake(t))
+	groups := m.changeGroups()
+
+	if got, want := len(groups[0].entries), 3; got != want {
+		t.Errorf("worktree entries = %d, want %d", got, want)
+	}
+	if got, want := len(groups[1].entries), 2; got != want {
+		t.Errorf("prepared entries = %d, want %d", got, want)
+	}
+
+	first := groups[0].entries[0]
+	if first.file.Path != "normal.txt" || first.staged {
+		t.Errorf("first worktree entry = %+v, want the worktree side of normal.txt", first)
+	}
+	prepared := groups[1].entries[0]
+	if prepared.file.Path != "staged.txt" || !prepared.staged {
+		t.Errorf("first prepared entry = %+v, want the index side of staged.txt", prepared)
+	}
+}
+
+func TestPartiallyStagedFileAppearsInBothGroups(t *testing.T) {
+	git := gitFake(t)
+	git.OnStatus = func(context.Context) (domain.GitStatus, error) {
+		return domain.GitStatus{Branch: "main", Files: []domain.GitFileStatus{{
+			Path: "both.txt", Index: domain.GitModified, Worktree: domain.GitModified,
+		}}}, nil
+	}
+
+	m := open(t, git)
+	groups := m.changeGroups()
+
+	if got, want := len(groups[0].entries), 1; got != want {
+		t.Fatalf("worktree entries = %d, want %d", got, want)
+	}
+	if got, want := len(groups[1].entries), 1; got != want {
+		t.Fatalf("prepared entries = %d, want %d", got, want)
+	}
+	if groups[0].entries[0].staged || !groups[1].entries[0].staged {
+		t.Error("the two entries must point at opposite sides of the index")
+	}
+	if groups[0].entries[0].file.Path != groups[1].entries[0].file.Path {
+		t.Error("both entries must name the same path")
+	}
+}
+
+func TestEnterOnPreparedEntryLoadsTheStagedDiff(t *testing.T) {
+	git := gitFake(t)
+	m := moveToChange(t, open(t, git), "staged.txt", true)
+
+	m = press(t, m, key(tea.KeyEnter))
+
+	request, ok := lastArgs(t, git, "Diff")[0].(domain.DiffRequest)
+	if !ok || request.Path != "staged.txt" || !request.Staged {
+		t.Errorf("Diff request = %#v, want the staged diff of staged.txt", request)
+	}
+	if !m.staged {
+		t.Error("staged = false, want the prepared side in force")
+	}
+}
+
+func TestCursorSkipsTheGroupHeaders(t *testing.T) {
+	m := open(t, gitFake(t))
+
+	seen := map[string]bool{}
+	for range len(m.rows(Changes)) {
+		entry, ok := m.selectedEntry()
+		if !ok {
+			t.Fatalf("cursor %d landed on a group header", m.cursors[Changes])
+		}
+
+		seen[fmt.Sprintf("%s:%t", entry.file.Path, entry.staged)] = true
+		m = press(t, m, key(tea.KeyDown))
+	}
+
+	for _, want := range []string{
+		"normal.txt:false", "nuevo.txt:false", "conflict.txt:false",
+		"staged.txt:true", "renamed space.txt:true",
+	} {
+		if !seen[want] {
+			t.Errorf("cursor never reached %q", want)
+		}
 	}
 }
 
@@ -434,21 +540,21 @@ func TestCursorNavigationAndSections(t *testing.T) {
 	m := open(t, gitFake(t))
 
 	m = press(t, m, key('j'))
-	if got := m.cursors[Changes]; got != 1 {
-		t.Errorf("cursor after j = %d, want 1", got)
+	if got := m.cursors[Changes]; got != 2 {
+		t.Errorf("cursor after j = %d, want 2", got)
 	}
 	m = press(t, m, key(tea.KeyDown))
-	if got := m.cursors[Changes]; got != 2 {
-		t.Errorf("cursor after down = %d, want 2", got)
+	if got := m.cursors[Changes]; got != 3 {
+		t.Errorf("cursor after down = %d, want 3", got)
 	}
 	m = press(t, m, key('k'))
 	m = press(t, m, key(tea.KeyUp))
-	if got := m.cursors[Changes]; got != 0 {
-		t.Errorf("cursor after k and up = %d, want 0", got)
+	if got := m.cursors[Changes]; got != 1 {
+		t.Errorf("cursor after k and up = %d, want 1", got)
 	}
 	m = press(t, m, key(tea.KeyUp))
-	if got := m.cursors[Changes]; got != 0 {
-		t.Errorf("cursor at the top = %d, want 0", got)
+	if got := m.cursors[Changes]; got != 1 {
+		t.Errorf("cursor at the top = %d, want 1", got)
 	}
 
 	m = press(t, m, key(tea.KeyTab))
@@ -517,9 +623,7 @@ func TestHistoryLoadsLazilyWithTheDefaultLimit(t *testing.T) {
 
 func TestEnterLoadsTheDiffOfTheSelectedFile(t *testing.T) {
 	git := gitFake(t)
-	m := open(t, git)
-
-	m = press(t, m, key(tea.KeyDown))
+	m := moveToChange(t, open(t, git), "normal.txt", false)
 	m = press(t, m, key(tea.KeyEnter))
 
 	if got := git.CallCount("Diff"); got != 1 {
@@ -549,9 +653,7 @@ func TestEnterLoadsTheDiffOfTheSelectedFile(t *testing.T) {
 
 func TestToggleStagedReloadsTheLoadedDiff(t *testing.T) {
 	git := gitFake(t)
-	m := open(t, git)
-
-	m = press(t, m, key(tea.KeyDown))
+	m := moveToChange(t, open(t, git), "normal.txt", false)
 	m = press(t, m, key(tea.KeyEnter))
 
 	m = press(t, m, key('d'))
@@ -615,7 +717,6 @@ func TestRefreshReloadsEverythingLoaded(t *testing.T) {
 
 func TestStaleAnswersAreDiscarded(t *testing.T) {
 	m := open(t, gitFake(t))
-	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))
 
 	if m.request.Path != "normal.txt" || !m.loaded {
@@ -843,15 +944,15 @@ func TestSetSizeClipsRowsAndKeepsTheCursorVisible(t *testing.T) {
 	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyDown))
-	if m.offsets[Changes] != 1 {
-		t.Errorf("offset = %d, want 1 to keep the cursor inside the viewport", m.offsets[Changes])
+	if m.offsets[Changes] != 3 {
+		t.Errorf("offset = %d, want 3 to keep the cursor inside the viewport", m.offsets[Changes])
 	}
 
 	m = press(t, m, key(tea.KeyUp))
 	m = press(t, m, key(tea.KeyUp))
 	m = press(t, m, key(tea.KeyUp))
-	if m.offsets[Changes] != 0 || m.cursors[Changes] != 0 {
-		t.Errorf("cursor/offset = %d/%d, want 0/0", m.cursors[Changes], m.offsets[Changes])
+	if m.offsets[Changes] != 1 || m.cursors[Changes] != 1 {
+		t.Errorf("cursor/offset = %d/%d, want 1/1", m.cursors[Changes], m.offsets[Changes])
 	}
 
 	size := tea.WindowSizeMsg{Width: 30, Height: 8}
@@ -866,7 +967,6 @@ func TestSetSizeClipsRowsAndKeepsTheCursorVisible(t *testing.T) {
 
 func TestViewKeepsTheDiffBodyCached(t *testing.T) {
 	m := open(t, gitFake(t))
-	m = press(t, m, key(tea.KeyDown))
 	m = press(t, m, key(tea.KeyEnter))
 	m = press(t, m, key(tea.KeyTab))
 
@@ -975,8 +1075,7 @@ func TestWheelScrollsTheActiveSection(t *testing.T) {
 
 func TestStageAndUnstageKeysOnTheChangesSection(t *testing.T) {
 	git := gitFake(t)
-	m := open(t, git)
-	m = press(t, m, key(tea.KeyDown))
+	m := moveToChange(t, open(t, git), "normal.txt", false)
 
 	m = settle(t, m, key('s'))
 	if got := git.CallCount("Stage"); got != 1 {
@@ -1006,10 +1105,7 @@ func TestStageAndUnstageKeysOnTheChangesSection(t *testing.T) {
 
 func TestStageOfARenameCarriesThePreImage(t *testing.T) {
 	git := gitFake(t)
-	m := open(t, git)
-	for range 3 {
-		m = press(t, m, key(tea.KeyDown))
-	}
+	m := moveToChange(t, open(t, git), "renamed space.txt", true)
 
 	if file, ok := m.selectedFile(); !ok || file.Path != "renamed space.txt" {
 		t.Fatalf("selected file = %+v, want the renamed entry", file)
@@ -1116,7 +1212,7 @@ func TestCommitModalCapturesInputAndCommits(t *testing.T) {
 	}
 
 	view := plain(m.View())
-	for _, want := range []string{"commit · mensaje", "ctrl+s: confirmar"} {
+	for _, want := range []string{"COMMIT", "ctrl+s confirma"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View() = %q, want %q", view, want)
 		}
@@ -1530,7 +1626,6 @@ func TestEmptyKeymapFallsBackToTheDefaults(t *testing.T) {
 func TestKeymapOverridesDriveTheGitScope(t *testing.T) {
 	git := gitFake(t)
 	m := openWith(t, git, overrideKeys(t, map[string][]string{"git_stage": {"w"}}))
-	m = press(t, m, key(tea.KeyDown))
 
 	m = settle(t, m, typed('w'))
 	if got := git.CallCount("Stage"); got != 1 {

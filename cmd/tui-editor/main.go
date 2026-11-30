@@ -25,7 +25,7 @@ import (
 // version and commit are overridden at build time with
 // -ldflags "-X main.version=... -X main.commit=...".
 var (
-	version = "0.8.1"
+	version = "0.9.0"
 	commit  = "dev"
 )
 
@@ -130,7 +130,7 @@ func run() error {
 		dockerSvc = service
 	}
 
-	deps := app.Deps{Config: cfg, Files: files, Git: gitSvc, Editor: editorSvc, Docker: dockerSvc, Keys: keys}
+	deps := app.Deps{Config: cfg, Version: version, Files: files, Git: gitSvc, Editor: editorSvc, Docker: dockerSvc, Keys: keys}
 	if cfg.SavePath != "" {
 		// Without a resolved config path there is nowhere to persist the layout.
 		deps.SaveLayout = func(width int, collapsed bool) error {

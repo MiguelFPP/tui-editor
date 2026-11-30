@@ -277,7 +277,7 @@ func TestEnterTogglesDirectoriesAndChoosesFiles(t *testing.T) {
 
 func TestKeyboardNavigation(t *testing.T) {
 	m := loadRoot(t, treeFake(t))
-	m.SetBounds(0, 0, 30, 2)
+	m.SetBounds(0, 0, 30, 4)
 
 	m, _ = m.Update(key(tea.KeyUp))
 	if m.cursor != 0 {
@@ -290,8 +290,8 @@ func TestKeyboardNavigation(t *testing.T) {
 	if node, _ := m.Selected(); node.Path != "README.md" {
 		t.Errorf("Selected().Path = %q, want %q", node.Path, "README.md")
 	}
-	if m.offset != 2 {
-		t.Errorf("offset = %d, want 2 to keep the cursor visible", m.offset)
+	if m.offset != 3 {
+		t.Errorf("offset = %d, want 3 to keep the cursor visible", m.offset)
 	}
 
 	m, _ = m.Update(key(tea.KeyDown))
@@ -300,11 +300,11 @@ func TestKeyboardNavigation(t *testing.T) {
 	}
 
 	m, _ = m.Update(key(tea.KeyPgUp))
-	if m.cursor != 1 {
-		t.Errorf("pgup: cursor = %d, want 1", m.cursor)
+	if m.cursor != 2 {
+		t.Errorf("pgup: cursor = %d, want 2", m.cursor)
 	}
-	if m.offset != 0 {
-		t.Errorf("pgup: offset = %d, want 0", m.offset)
+	if m.offset != 2 {
+		t.Errorf("pgup: offset = %d, want 2", m.offset)
 	}
 
 	m, _ = m.Update(key(tea.KeyHome))
@@ -407,7 +407,7 @@ func TestFilterSearchesLoadedNodesAndFlattensMatches(t *testing.T) {
 	if got, want := labels(m.Visible()), []string{"logic.go", "main.go"}; !slices.Equal(got, want) {
 		t.Errorf("applied filter matches = %v, want %v", got, want)
 	}
-	if view := plain(m.View()); !strings.Contains(view, "filtro: /go") || !strings.Contains(view, "logic.go") {
+	if view := plain(m.View()); !strings.Contains(view, "/ go") || !strings.Contains(view, "logic.go") {
 		t.Errorf("View() = %q, want the active filter and its matches", view)
 	}
 
@@ -447,7 +447,7 @@ func TestMouseSelectionAndDoubleClick(t *testing.T) {
 	m.SetBounds(5, 2, 30, 10)
 	m.now = func() time.Time { return base }
 
-	m, cmd := m.Update(click(6, 3))
+	m, cmd := m.Update(click(6, 5))
 	if cmd != nil {
 		t.Error("a single click produced a command, want nil")
 	}
@@ -455,7 +455,7 @@ func TestMouseSelectionAndDoubleClick(t *testing.T) {
 		t.Fatalf("Selected().Path = %q, want %q", node.Path, "src")
 	}
 
-	m, cmd = m.Update(click(6, 3))
+	m, cmd = m.Update(click(6, 5))
 	if cmd == nil {
 		t.Fatal("the second click produced no command, want a load command")
 	}
@@ -465,7 +465,7 @@ func TestMouseSelectionAndDoubleClick(t *testing.T) {
 	m = drain(t, m, cmd)
 
 	m.now = func() time.Time { return base.Add(2 * time.Second) }
-	m, cmd = m.Update(click(6, 3))
+	m, cmd = m.Update(click(6, 5))
 	if cmd != nil {
 		t.Error("a click outside the double-click window produced a command, want nil")
 	}
@@ -474,7 +474,7 @@ func TestMouseSelectionAndDoubleClick(t *testing.T) {
 	}
 
 	m.now = func() time.Time { return base.Add(2*time.Second + 100*time.Millisecond) }
-	m, cmd = m.Update(click(6, 3))
+	m, cmd = m.Update(click(6, 5))
 	if cmd != nil {
 		t.Error("collapsing a directory produced a command, want nil")
 	}
@@ -483,12 +483,12 @@ func TestMouseSelectionAndDoubleClick(t *testing.T) {
 	}
 
 	m.SetBounds(5, 2, 30, 10)
-	m, _ = m.Update(click(6, 5))
+	m, _ = m.Update(click(6, 7))
 	if node, _ := m.Selected(); node.Path != "README.md" {
 		t.Fatalf("Selected().Path = %q, want %q", node.Path, "README.md")
 	}
 
-	next, cmd := m.Update(click(6, 5))
+	next, cmd := m.Update(click(6, 7))
 	if cmd == nil {
 		t.Fatal("double clicking a file produced no command, want FileChosenMsg")
 	}
@@ -541,14 +541,14 @@ func TestMouseIgnoresClicksOutsideTheList(t *testing.T) {
 
 func TestMouseWheelScrollsOffset(t *testing.T) {
 	m := loadRoot(t, treeFake(t))
-	m.SetBounds(0, 0, 30, 3)
+	m.SetBounds(0, 0, 30, 5)
 
 	m, cmd := m.Update(tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelDown})
 	if cmd != nil {
 		t.Error("the wheel produced a command, want nil")
 	}
-	if m.offset != 1 {
-		t.Errorf("offset = %d, want 1", m.offset)
+	if m.offset != 2 {
+		t.Errorf("offset = %d, want 2", m.offset)
 	}
 
 	m, _ = m.Update(tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelUp})
@@ -634,18 +634,29 @@ func TestMissingServiceReportsAnError(t *testing.T) {
 	}
 }
 
+func TestFooterShowsTheTreeShortcuts(t *testing.T) {
+	m := loadRoot(t, treeFake(t))
+
+	view := plain(m.View())
+	for _, want := range []string{"enter abre", "→ expande", "/ filtra"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View() = %q, want %q", view, want)
+		}
+	}
+}
+
 func TestSetBoundsRecomputesViewport(t *testing.T) {
 	m := loadRoot(t, treeFake(t))
 
-	m.SetBounds(3, 4, 20, 2)
-	if m.bounds.Min.X != 3 || m.bounds.Min.Y != 4 || m.bounds.Dx() != 20 || m.bounds.Dy() != 2 {
+	m.SetBounds(3, 4, 20, 4)
+	if m.bounds.Min.X != 3 || m.bounds.Min.Y != 4 || m.bounds.Dx() != 20 || m.bounds.Dy() != 4 {
 		t.Fatalf("bounds = %v, want the requested rectangle", m.bounds)
 	}
-	if len(m.rowRects) != 2 {
-		t.Fatalf("len(rowRects) = %d, want 2", len(m.rowRects))
+	if len(m.rowRects) != 1 {
+		t.Fatalf("len(rowRects) = %d, want 1 (4 rows minus the header and the footer)", len(m.rowRects))
 	}
-	if m.rowRects[0].Min.Y != 4 || m.rowRects[1].Min.Y != 5 {
-		t.Errorf("rowRects = %v, want rows at y=4 and y=5", m.rowRects)
+	if m.rowRects[0].Min.Y != 6 {
+		t.Errorf("rowRects = %v, want the first row at y=6", m.rowRects)
 	}
 	if m.rowRects[0].Min.X != 3 || m.rowRects[0].Max.X != 23 {
 		t.Errorf("rowRects[0] = %v, want x from 3 to 23", m.rowRects[0])
@@ -718,7 +729,7 @@ func TestKeymapOverrideReachesTheFilterHeader(t *testing.T) {
 	for _, r := range "go" {
 		m, _ = m.Update(typed(r))
 	}
-	if view := plain(m.View()); !strings.Contains(view, "fgo") {
+	if view := plain(m.View()); !strings.Contains(view, "f go") {
 		t.Errorf("View() = %q, want the effective filter key while typing", view)
 	}
 
@@ -726,7 +737,7 @@ func TestKeymapOverrideReachesTheFilterHeader(t *testing.T) {
 	if got := m.Filter(); got != "go" {
 		t.Fatalf("Filter() = %q, want %q", got, "go")
 	}
-	if view := plain(m.View()); !strings.Contains(view, "filtro: fgo") {
+	if view := plain(m.View()); !strings.Contains(view, "f go") {
 		t.Errorf("View() = %q, want the effective filter key of the applied filter", view)
 	}
 }

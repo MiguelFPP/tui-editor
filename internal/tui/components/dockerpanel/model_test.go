@@ -601,7 +601,7 @@ func TestUnavailableWithoutService(t *testing.T) {
 func TestTableRendersContainers(t *testing.T) {
 	view := loaded(t, fakes.NewDockerService()).View()
 
-	for _, want := range []string{"nombre", "imagen", "estado", "health", "puertos",
+	for _, want := range []string{"NOMBRE", "IMAGEN", "ESTADO", "HEALTH", "PUERTOS",
 		"web", "nginx:latest", "running", "healthy", "8080->80/tcp", "db", "postgres:16", "exited"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View() = %q, want %q", view, want)
@@ -794,7 +794,7 @@ func TestScopeToggleWithoutRootIsInert(t *testing.T) {
 func TestScopeTitleAndFooterNameTheMode(t *testing.T) {
 	m := scoped(t, "/repo/proj", sampleContainers())
 
-	if !strings.Contains(m.titleText(), "alcance: proyecto") {
+	if !strings.Contains(m.titleText(), "CONTENEDORES DEL PROYECTO") {
 		t.Errorf("title = %q, want the project scope", m.titleText())
 	}
 	if !strings.Contains(m.footerText(), "a: ver todos") {
@@ -802,7 +802,7 @@ func TestScopeTitleAndFooterNameTheMode(t *testing.T) {
 	}
 
 	m, _ = m.Update(typed('a'))
-	if !strings.Contains(m.titleText(), "alcance: todos") {
+	if !strings.Contains(m.titleText(), "CONTENEDORES DEL DAEMON") {
 		t.Errorf("title = %q, want every container", m.titleText())
 	}
 	if !strings.Contains(m.footerText(), "a: ver proyecto") {

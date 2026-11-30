@@ -179,11 +179,11 @@ func lastWrite(t *testing.T, files *fakes.FileService) (string, domain.FileStamp
 // bodyRows returns the rendered rows of the body, without the header.
 func bodyRows(m Model) []string {
 	rows := strings.Split(plain(m.View()), "\n")
-	if len(rows) <= headerRows {
+	if len(rows) <= headerRows+footerRows {
 		return nil
 	}
 
-	return rows[headerRows:]
+	return rows[headerRows : len(rows)-footerRows]
 }
 
 func TestEditEntersTheDraftAndCapturesInput(t *testing.T) {
@@ -209,7 +209,7 @@ func TestEditEntersTheDraftAndCapturesInput(t *testing.T) {
 	}
 
 	view := visible(m.View())
-	if !strings.Contains(view, "draft.txt · archivo · editando · ln 1, col 1 · 3 líneas") {
+	if !strings.Contains(view, "draft.txt · archivo · editando · ln 1, col 1") || !strings.Contains(view, "3 líneas") {
 		t.Errorf("View() = %q, want the editing header with the caret and the line count", view)
 	}
 	if !strings.Contains(view, "uno") {
@@ -890,7 +890,8 @@ func TestCursorIsDrawnWithoutChangingTheText(t *testing.T) {
 
 	// The caret reverses a cell of the row: the visible text is the draft itself.
 	lines := strings.Split(trimFinalNewline(m.area.Value()), "\n")
-	rows := strings.Split(visible(m.View()), "\n")[headerRows:]
+	view := strings.Split(visible(m.View()), "\n")
+	rows := view[headerRows : len(view)-footerRows]
 	for i, row := range rows {
 		want := fmt.Sprintf("%*d%s%s", gutterDigits(len(lines)), i+1, gutterSeparator, expandTabs(lines[i]))
 		if row != want {
