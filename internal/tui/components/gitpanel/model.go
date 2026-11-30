@@ -184,6 +184,13 @@ type historyLoadedMsg struct {
 	err  error
 }
 
+// commitDetailMsg carries the full detail of one commit.
+type commitDetailMsg struct {
+	seq    int
+	detail domain.CommitDetail
+	err    error
+}
+
 // diffLoadedMsg carries the diff of the requested path.
 type diffLoadedMsg struct {
 	seq  int
@@ -250,6 +257,9 @@ type Model struct {
 	commit  commitModal
 	prompt  promptModal
 	confirm confirmModal
+
+	// detail is the full-page view of one commit, opened from the History section.
+	detail detailState
 
 	loading loadingState
 	errs    errorState
@@ -366,6 +376,20 @@ type confirmModal struct {
 	err    error
 }
 
+// detailState is the full-page view of one commit, opened from the History section.
+type detailState struct {
+	open    bool
+	loading bool
+	loaded  bool
+	err     error
+	commit  domain.Commit
+	data    domain.CommitDetail
+	// body is the rendered detail, kept across renders and rebuilt on resize.
+	body   []string
+	scroll int
+	seq    int
+}
+
 type loadingState struct {
 	status   bool
 	branches bool
@@ -387,6 +411,7 @@ type seqState struct {
 	branches int
 	stashes  int
 	history  int
+	detail   int
 	diff     int
 	sides    int
 	write    int
@@ -499,9 +524,9 @@ func promptCharLimit(kind promptKind) int {
 	return domain.MaxBranchNameBytes
 }
 
-// CapturesInput reports that a modal owns the keyboard of the panel.
+// CapturesInput reports that a modal or the commit detail owns the keyboard of the panel.
 func (m Model) CapturesInput() bool {
-	return m.commit.open || m.prompt.open || m.confirm.open
+	return m.commit.open || m.prompt.open || m.confirm.open || m.detail.open
 }
 
 // modalWidth keeps the editor one cell inside the panel.
@@ -593,6 +618,12 @@ func (m *Model) sync() {
 		m.diffLines = strings.Split(m.diffBody, "\n")
 		m.hunkRows = m.previewSpans()
 		m.highlighted, m.highlightKey = m.highlightedPreview(), m.highlightKeyFor()
+	}
+
+	// The commit detail re-renders on every geometry change, so a resize keeps its diff readable.
+	if m.detail.open && m.detail.loaded {
+		m.detail.body = m.renderDetailBody()
+		m.clampDetailScroll()
 	}
 
 	m.markColumns()
@@ -785,6 +816,11 @@ func (m *Model) scrollPreviewBy(delta int) {
 // clampOffset keeps one column offset inside its rows for the given viewport height.
 func (m Model) clampOffset(offset, rows, height int) int {
 	return min(max(offset, 0), max(rows-height, 0))
+}
+
+// clampDetailScroll keeps the detail window inside the rendered body.
+func (m *Model) clampDetailScroll() {
+	m.detail.scroll = m.clampOffset(m.detail.scroll, len(m.detail.body), m.bodyHeight())
 }
 
 // scrollListToCursor moves the list offset so the Changes cursor stays visible.
@@ -1430,6 +1466,15 @@ func (m Model) selectedStashIndex() (int, bool) {
 	}
 
 	return m.stashes[m.cursors[Stash]].Index, true
+}
+
+// selectedCommit returns the commit under the cursor of the History section.
+func (m Model) selectedCommit() (domain.Commit, bool) {
+	if m.cursors[History] < 0 || m.cursors[History] >= len(m.history.Commits) {
+		return domain.Commit{}, false
+	}
+
+	return m.history.Commits[m.cursors[History]], true
 }
 
 // sectionError returns the failure of one section, if any.

@@ -517,7 +517,7 @@ imagen (igual que Git); si falta, la TUI muestra el error y sigue funcionando.
 | --- | --- |
 | `tab` / `shift+tab` | Cambiar de sección (`Cambios`, `Diff`, `Ramas`, `Stash`, `Historial`) |
 | `↑`/`↓`, `j`/`k` | Mover el cursor |
-| `enter` | Cargar el diff del archivo, hacer checkout de la rama, aplicar stash o abrir el commit |
+| `enter` | Cargar el diff del archivo, hacer checkout de la rama, aplicar stash o abrir el detalle del commit |
 | `d` | Alternar entre `worktree` y `staged` |
 | `s` / `u` | Preparar o quitar el archivo seleccionado; en `Diff`, el hunk marcado |
 | `[` / `]` / `espacio` | Mover el cursor de hunk y marcarlo |

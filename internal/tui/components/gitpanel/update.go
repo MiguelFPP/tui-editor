@@ -31,6 +31,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.applyStashes(msg)
 	case historyLoadedMsg:
 		m.applyHistory(msg)
+	case commitDetailMsg:
+		m.applyCommitDetail(msg)
 	case diffLoadedMsg:
 		return m, m.applyDiff(msg)
 	case sidesLoadedMsg:
@@ -73,6 +75,12 @@ func (m *Model) handleWheel(ev tea.Mouse) {
 		return
 	}
 
+	if m.detail.open {
+		m.scrollDetail(delta)
+
+		return
+	}
+
 	if m.split {
 		point := image.Pt(ev.X, ev.Y)
 		switch {
@@ -100,7 +108,7 @@ func (m *Model) handleWheel(ev tea.Mouse) {
 // handleClick selects the row under the cursor. In split mode each column owns its own cursor, so a
 // click on the preview moves the hunk cursor and never changes the selected file.
 func (m *Model) handleClick(ev tea.Mouse) tea.Cmd {
-	if ev.Button != tea.MouseLeft || m.help || m.CapturesInput() {
+	if ev.Button != tea.MouseLeft || m.help || m.detail.open || m.CapturesInput() {
 		return nil
 	}
 
@@ -158,6 +166,9 @@ func (m *Model) clickColumn(point image.Point) tea.Cmd {
 
 // handleMotion resizes the columns while the border is dragged.
 func (m *Model) handleMotion(msg tea.MouseMotionMsg) tea.Cmd {
+	if m.detail.open {
+		return nil
+	}
 	if !m.dragging {
 		return nil
 	}
@@ -174,6 +185,9 @@ func (m *Model) handleMotion(msg tea.MouseMotionMsg) tea.Cmd {
 
 // handleRelease ends the drag and persists the width once, only when the border moved.
 func (m *Model) handleRelease() tea.Cmd {
+	if m.detail.open {
+		return nil
+	}
 	if !m.dragging {
 		return nil
 	}
@@ -315,6 +329,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.handlePromptKey(msg)
 	case m.commit.open:
 		return m.handleCommitKey(msg)
+	case m.detail.open:
+		return m.handleDetailKey(msg)
 	}
 
 	action, ok := m.keys.Match(keymap.ScopeGit, msg.String())
@@ -390,6 +406,35 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// handleDetailKey drives the commit detail: esc or enter go back and the arrows scroll it.
+func (m *Model) handleDetailKey(msg tea.KeyPressMsg) tea.Cmd {
+	action, ok := m.keys.Match(keymap.ScopeGit, msg.String())
+	if !ok {
+		return nil
+	}
+
+	switch action {
+	case keymap.ActionGitBack, keymap.ActionGitActivate:
+		m.closeDetail()
+	case keymap.ActionGitUp:
+		m.scrollDetail(-1)
+	case keymap.ActionGitDown:
+		m.scrollDetail(1)
+	}
+
+	return nil
+}
+
+// scrollDetail moves the window of the commit detail inside its rendered rows.
+func (m *Model) scrollDetail(delta int) {
+	m.detail.scroll = m.clampOffset(m.detail.scroll+delta, len(m.detail.body), m.bodyHeight())
+}
+
+// closeDetail leaves the commit detail on the history list it came from.
+func (m *Model) closeDetail() {
+	m.detail = detailState{}
+}
+
 // toggleLayout alternates between one and two columns and persists the choice.
 func (m *Model) toggleLayout() tea.Cmd {
 	if m.layout == LayoutSingle {
@@ -430,7 +475,7 @@ func (m *Model) goSection(delta int) tea.Cmd {
 // showSection focuses one section and loads the ones that are read on demand.
 func (m *Model) showSection(section Section) tea.Cmd {
 	m.section = section
-	m.clamp(section)
+	m.sync()
 
 	switch section {
 	case Stash:
@@ -469,8 +514,8 @@ func (m *Model) moveCursor(delta int) {
 	}
 }
 
-// activate opens the diff of the selected file, checks out the selected branch, or applies the
-// selected stash.
+// activate opens the diff of the selected file, checks out the selected branch, applies the
+// selected stash, or opens the detail of the selected commit.
 func (m *Model) activate() tea.Cmd {
 	switch m.section {
 	case Changes:
@@ -487,6 +532,13 @@ func (m *Model) activate() tea.Cmd {
 		return m.checkoutKey()
 	case Stash:
 		return m.stashApplyKey()
+	case History:
+		commit, ok := m.selectedCommit()
+		if !ok {
+			return nil
+		}
+
+		return m.loadCommitDetail(commit)
 	default:
 		return nil
 	}
@@ -1118,6 +1170,26 @@ func (m *Model) reloadHistory() tea.Cmd {
 	return loadHistory(m.git, m.seqs.history, domain.DefaultCommits)
 }
 
+// loadCommitDetail opens the full-page detail of one commit and reads it.
+func (m *Model) loadCommitDetail(commit domain.Commit) tea.Cmd {
+	m.help = false
+	m.detail.open = true
+	m.detail.loading = true
+	m.detail.loaded = false
+	m.detail.commit = commit
+	m.detail.err = nil
+	m.detail.data = domain.CommitDetail{}
+	m.detail.body = nil
+	m.detail.scroll = 0
+
+	m.seqs.detail++
+	m.detail.seq = m.seqs.detail
+
+	m.detail.body = []string{m.detailLoadingRow()}
+
+	return loadDetail(m.git, m.seqs.detail, commit.Hash)
+}
+
 // reloadStashes asks for the stash list again.
 func (m *Model) reloadStashes() tea.Cmd {
 	m.seqs.stashes++
@@ -1134,7 +1206,7 @@ func (m *Model) back() {
 		m.help = false
 	case m.section != Changes:
 		m.section = Changes
-		m.clamp(m.section)
+		m.sync()
 	}
 }
 
@@ -1219,6 +1291,32 @@ func (m *Model) applyHistory(msg historyLoadedMsg) {
 		m.history = msg.page
 	}
 	m.clamp(History)
+}
+
+// applyCommitDetail stores one commit answer and re-renders its body at the current width.
+func (m *Model) applyCommitDetail(msg commitDetailMsg) {
+	if msg.seq != m.seqs.detail || !m.detail.open {
+		return
+	}
+
+	m.detail.loading = false
+	m.detail.err = msg.err
+	if msg.err != nil {
+		m.detail.loaded = false
+		m.detail.data = domain.CommitDetail{}
+		m.detail.body = []string{m.detailErrorRow()}
+		m.detail.scroll = 0
+
+		return
+	}
+
+	m.detail.loaded = true
+	m.detail.data = msg.detail
+	if msg.detail.Commit.Hash != "" {
+		m.detail.commit = msg.detail.Commit
+	}
+	m.detail.body = m.renderDetailBody()
+	m.clampDetailScroll()
 }
 
 func (m *Model) applyDiff(msg diffLoadedMsg) tea.Cmd {
@@ -1424,6 +1522,22 @@ func loadHistory(git ports.GitService, seq, limit int) tea.Cmd {
 		page, err := git.Commits(ctx, domain.CommitQuery{Limit: limit})
 
 		return historyLoadedMsg{seq: seq, page: page, err: err}
+	}
+}
+
+// loadDetail reads one commit with its message body and its per-file diffs.
+func loadDetail(git ports.GitService, seq int, hash string) tea.Cmd {
+	if git == nil {
+		return func() tea.Msg { return commitDetailMsg{seq: seq, err: errNoService} }
+	}
+
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+		defer cancel()
+
+		detail, err := git.Show(ctx, hash)
+
+		return commitDetailMsg{seq: seq, detail: detail, err: err}
 	}
 }
 
